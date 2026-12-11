@@ -43,8 +43,8 @@ Further declared limits:
     42,000 plus mutations [own measurement, 10 Dec 2026]. The worst case found within 2,048
     characters costs 139 ms [median of 5]; 142.9 ms with 102 passes [N=1]. Beyond that
     `_GIRI_MAX` passes remain and a text may not get there, even without `<mascherato>` in the
-    input (4 cases out of 8,000): one more pass is enough, no text is left uncovered
-    (`NON_CONVERGENTI`).
+    input (4 cases out of 8,000): `NON_CONVERGENTI` grows and the header rule, which otherwise
+    waits for the fixed point, runs once on the last text.
   - On malformed text that is not valid nested JSON, reading the runs of backslashes around
     name and value can leave the value out: `\\\"password\\\": \"password\":X`,
     `"password": \\\"<11 backslashes>"X\\\"`, `\\\"password\\\": <11 backslashes>"--token=<11
@@ -199,7 +199,8 @@ LIMITE_SERIE = 4096
 # too); a quote never closed runs to the end of the line. The value stays only when it is empty,
 # exactly `<mascherato>` (or `Bearer <mascherato>`, `Basic <mascherato>`, `Token <mascherato>`), or
 # a lone variable reference outside single quotes (`-H "X-Tok: $T"`). Not under `grep`, `rg` and
-# the like, where `-H` means "print the file name" and the next word is a pattern. The rule runs
+# the like, where `-H` means "print the file name" and the next word is a pattern: the start of the
+# command is read with the quotes (`_inizi_comando`), and a flag inside quotes is masked. The rule runs
 # only once the other rules no longer change the text (`_giro`): its mask covers whole words and
 # would otherwise hide a name (`token=`, `--password`) that another rule still looks for.
 _HEADER_INNOCUI = frozenset((
@@ -217,9 +218,9 @@ _VALORE_GIA_COPERTO = re.compile(r"(?:(?:bearer|basic|token)[ \t]{1,5})?" + re.e
 _GREP_SIMILI = frozenset(("grep", "egrep", "fgrep", "zgrep", "rg", "ugrep", "ag", "ack"))
 _PRIMA_PAROLA_RE = re.compile(r"[ \t]*(?:[A-Za-z_][A-Za-z0-9_]{0,60}=[^\s]{0,200}[ \t]+){0,5}([^\s]{1,200})")
 _GREP_RE = re.compile(r"(?<![\w-])(?:[efzu]?grep|rg|ag|ack)(?![\w-])")
+_SEGNI_SHELL_RE = re.compile(r"[\\'\"`;&|\n()]")
 _FINE_PAROLA = frozenset(" \t\n`")  # a shell operator attached to the value is masked with it
 _LIMITE_HEADER = 4000
-_FINESTRA_GREP = 500
 
 
 def _parola_shell(s: str, i: int) -> tuple[str, list[int], list[str], int]:
@@ -261,15 +262,43 @@ def _parola_shell(s: str, i: int) -> tuple[str, list[int], list[str], int]:
     return "".join(testo), pos, dentro, i
 
 
-def _sotto_grep(s: str, i: int) -> bool:
-    """True when the command that holds position `i` starts with a grep-like program. Only the
-    last `_FINESTRA_GREP` characters are searched for the start of the command: when it is not
-    there, the command is taken as not a grep (the header is masked)."""
-    inizio = max(0, i - _FINESTRA_GREP)
-    a = max(s.rfind(c, inizio, i) for c in ";&|\n(`")
-    if a < 0 and inizio > 0:
+def _inizi_comando(s: str) -> tuple[list[int], list[int]]:
+    """Where each command of `s` starts, read once from left to right with the quotes: from
+    position `punti[k]` on, the command starts at `inizi[k]`, or `inizi[k]` is -1 inside quotes.
+    A command starts after an unquoted `;`, `&`, `|`, newline, `(`, `)` or backtick."""
+    punti, inizi = [0], [0]
+    q, inizio, salta = "", 0, -1
+    for m in _SEGNI_SHELL_RE.finditer(s):
+        j, c = m.start(), m.group()
+        if j < salta:
+            continue  # escaped character
+        if q == "'":
+            if c == "'":
+                q = ""
+                punti.append(j + 1); inizi.append(inizio)
+        elif c == "\\":
+            salta = j + 2
+        elif q == '"':
+            if c == '"':
+                q = ""
+                punti.append(j + 1); inizi.append(inizio)
+        elif c in "'\"":
+            q = c
+            punti.append(j); inizi.append(-1)
+        else:
+            inizio = j + 1
+            punti.append(j + 1); inizi.append(inizio)
+    return punti, inizi
+
+
+def _sotto_grep(s: str, i: int, tabella: tuple[list[int], list[int]]) -> bool:
+    """True when the command that holds position `i` starts with a grep-like program. A flag
+    inside quotes is not under grep (the header is masked)."""
+    punti, inizi = tabella
+    a = inizi[bisect_right(punti, i) - 1]
+    if a < 0:
         return False
-    m = _PRIMA_PAROLA_RE.match(s, a + 1, i)  # assignments before the program are skipped
+    m = _PRIMA_PAROLA_RE.match(s, a, i)  # assignments before the program are skipped
     return m is not None and m.group(1).rsplit("/", 1)[-1] in _GREP_SIMILI
 
 
@@ -277,7 +306,7 @@ def _maschera_header(s: str) -> str:
     if "-H" not in s and "--header" not in s and not re.search(r"-[A-Za-z]{1,8}H", s):
         return s
     out, ultimo, letto = [], 0, 0
-    con_grep = _GREP_RE.search(s) is not None
+    tabella = _inizi_comando(s) if _GREP_RE.search(s) else None
     for m in _HEADER_FLAG_RE.finditer(s):
         if m.start() < letto:
             continue  # inside a word already read: not a flag of its own
@@ -297,7 +326,7 @@ def _maschera_header(s: str) -> str:
         valore = testo[k:]
         if (not valore.strip() or _VALORE_GIA_COPERTO.fullmatch(valore.strip())
                 or (_SOLO_VARIABILE.fullmatch(valore.strip()) and not any(q[:1] in ("'", "\\") for q in dentro[k:]))
-                or (con_grep and _sotto_grep(s, m.start()))):
+                or (tabella is not None and _sotto_grep(s, m.start(), tabella))):
             continue
         # the whole rest of the word goes; a quote open at the start of the value is closed again
         # with its own closing quote, so quotes stay paired and the output stays a subsequence
@@ -1007,6 +1036,7 @@ def maschera(testo: object) -> str:
         NON_CONVERGENTI += 1
         print("maschera: fixed point not reached after %d passes (text of %d characters)" % (giri, len(s)),
               file=sys.stderr)
+        s = _maschera_header(s)  # the header rule waits for a fixed point: here it runs anyway
     return s
 
 

@@ -182,8 +182,10 @@ def comando_intero() -> bool:
 # parse stays far below the 5 second timeout of the hook (test_bersaglio.py, hostile commands)
 _LUNGHEZZA_MAX = 20_000
 # `<<WORD`, `<<-WORD`, `<<'WORD'`, `<<"WORD"`, `<<\WORD`; not the here-string `<<<`
-# (the bare word must end the redirection: `$((1<<3))` and `"a<<b"` are not heredocs)
-_HEREDOC_RE = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]{1,80})'|"([^"\n]{1,80})"|\\?([A-Za-z0-9_.-]{1,80})(?=[\s;&|<>]|$))""")
+# (the delimiter, quoted or bare, must end the word: `$((1<<3))` and `"a<<b"` are not heredocs, and
+# `<<'EO'F` or `<<"EOF"x`, whose delimiter goes on, are not recognized, so the `<<` count of
+# `_senza_corpi_heredoc` fails and the whole command becomes `<comando: N car.>`)
+_HEREDOC_RE = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]{1,80})'|"([^"\n]{1,80})"|\\?([A-Za-z0-9_.-]{1,80}))(?=[\s;&|<>]|$)""")
 
 
 def _senza_aritmetica(riga: str) -> str:
@@ -429,7 +431,7 @@ def bersaglio_e_url(strumento: str, inp) -> tuple[str, list[tuple[str, int | Non
             passi += [(u, i) for u, _ in sub_p]
         return "; ".join(parti), [(u, None) for u in urls] + passi
     if "command" in inp and isinstance(inp["command"], (str, list)):
-        cmd = inp["command"] if isinstance(inp["command"], str) else " ".join(map(str, inp["command"]))
+        cmd = inp["command"] if isinstance(inp["command"], str) else shlex.join(map(str, inp["command"]))
         ridotto = riduci_comando_env(cmd)
         # URLs come from the reduced text: a URL inside what is written to an environment file is content
         return comando_da_salvare(cmd), [(u, None) for u in urls + trova_url(ridotto)]

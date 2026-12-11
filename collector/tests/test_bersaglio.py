@@ -275,7 +275,9 @@ class ComandoRidottoTest(unittest.TestCase):
         ]:
             self.assertEqual(B.comando_da_salvare(cmd), atteso, repr(cmd))
         for cmd in [f"cat <<EO\"F\"\n{s}\nEOF\nls", f"cat <<E\\OF\n{s}\nEOF\nls", f"cat <<END!\n{s}\nEND!\nls",
-                    f"cat <<$'EOF'\n{s}\nEOF\nls", f'echo "a<<{s}"; ls']:
+                    f"cat <<$'EOF'\n{s}\nEOF\nls", f'echo "a<<{s}"; ls',
+                    # fourth re-read, B2: a quoted delimiter that goes on is not a delimiter bash uses
+                    f"cat <<'EO'F > f\nEO\n{s} rotate\nEOF", f'cat <<"EOF"x\n{s}\nEOFx']:
             self.assertEqual(B.comando_da_salvare(cmd), f"<comando: {len(cmd)} car.>", repr(cmd))
 
     def test_hostile_commands_stay_fast(self):

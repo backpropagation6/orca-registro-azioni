@@ -204,6 +204,16 @@ caso("N3 quote never closed", f"curl -H 'X-Tok: {MK}", [MK])
 caso("N3 grep beyond the window", "grep -H foo f; " + "a" * 600 + f" curl -H X-Tok:{MK} https://x.it", [MK],
      ["https://x.it"])
 caso("N3 value shaped like a flag", f"curl -H X-A:--token {MK} https://x.it", [MK], ["https://x.it"])
+# fourth re-read (11 Dec 2026), B1: the start of the command is read with the quotes
+caso("N3 grep inside $( ) before curl", f'X=$(grep -c x f) curl -H "X-Tok: {MK}" https://x.it', [MK], ["https://x.it"])
+caso("N3 grep inside a quoted value", f'curl -d "cmd; grep y" -H "X-Tok: {MK}" https://x.it', [MK], ["https://x.it"])
+caso("N3 rg inside single quotes", f"curl -d 'a|rg b' -H \"X-Tok: {MK}\" https://x.it", [MK], ["https://x.it"])
+caso("N3 grep inside $( ) keeps the pattern", "echo $(grep -H 'a: b' f)", [], ["'a: b'"])
+# fourth re-read, B3: on a text that does not reach the fixed point the header rule runs anyway
+_k4 = "\\" * 5 + "'" + M.MASK + "\\" * 7 + '"token' + "\\" * 7 + '": '
+# (no idempotence check: a text without a fixed point changes again by definition)
+if MK in M.maschera((_k4 * 200)[:2100] + f"\ncurl -H 'X-Tok: {MK}' https://x.it\n"):
+    FALLITI.append("N3 header after a text without fixed point: value left in clear")
 caso("N3 grep -H keeps the pattern", "grep -H 'TODO: fix' src/*.py && grep -rH 'Note: y' .", [],
      ["'TODO: fix'", "'Note: y'"])
 caso("literal apostrophe inside double quotes", 'x = "x --token \'" + y\nprint(x)', [], ["print(x)"])

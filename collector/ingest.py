@@ -28,6 +28,7 @@ import json
 import os
 import stat
 import re
+import shlex
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -622,7 +623,7 @@ def _codex_comando(cmd) -> str:
     if isinstance(cmd, list):
         if len(cmd) >= 3 and cmd[1] in ("-lc", "-c"):
             return str(cmd[2])
-        return " ".join(map(str, cmd))
+        return shlex.join(map(str, cmd))  # quoted: an argument with `;` or a newline stays one word
     return str(cmd or "")
 
 
@@ -944,6 +945,10 @@ def _bersaglio_hook(r: dict, testo: str) -> str:
     written before that field, a line of a shell tool."""
     comando = r.get("comando") is True or (r.get("comando") is None and r["strumento"] in STRUMENTI_SHELL)
     if comando and not comando_intero() and not testo.startswith("<comando:") and testo != _bersaglio_mod.SEGNAPOSTO_ENV:
+        if _maschera_mod.MASK in testo and "\n" in testo:
+            # a mask may have eaten a `<<` or an opening quote: the lines after it would be read as
+            # commands (heredoc bodies, multi-line strings), so the whole command goes
+            return f"<comando: {len(testo)} car.>"
         # the hook already masked the text: `<mascherato>` would be read as two redirections
         return riassumi_comando(testo.replace(_maschera_mod.MASK, "MASCHERATO"))
     return testo
