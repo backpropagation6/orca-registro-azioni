@@ -11,4 +11,4 @@ First public version.
 - Headers passed with `-H` or `--header` masked unless their name is in a short list of harmless ones, read as the shell reads one word.
 - `install.py --codex` adds the hook to Codex as well; on Linux the Orca database path, and a crontab line in the README for the periodic ingest (no scheduler is installed there).
 - URL search by host through an index on the reversed host, also on rows written without it.
-- Hardening from six review passes and three rounds of review of the pull requests: see [docs/security-review.md](docs/security-review.md).
+- Hardening from six review passes and four rounds of review of the pull requests and a targeted fifth reading: see [docs/security-review.md](docs/security-review.md).
