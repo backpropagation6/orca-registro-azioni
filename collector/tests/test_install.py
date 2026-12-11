@@ -390,6 +390,17 @@ class CodexHookTest(_Base):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(json.loads(self.hooks.read_text()), prima)
 
+    def test_uninstall_goes_on_when_one_part_fails(self):
+        """Final review (11 Dec 2026), finding 8: unreadable Claude settings do not keep the Codex hook."""
+        self.assertEqual(self.run_install("--yes", "--codex", env=self.env).returncode, 0)
+        self.settings.write_text("{ not json")
+        p = self.run_install("--uninstall", "--yes", env=self.env)
+        self.assertNotEqual(p.returncode, 0, "a failed part must give a non-zero exit")
+        self.assertIn("Claude Code settings", p.stderr)
+        self.assertNotIn("PostToolUse", json.loads(self.hooks.read_text()).get("hooks", {}),
+                         "Codex hook left in place after the Claude part failed")
+        self.assertEqual(self.settings.read_text(), "{ not json", "unreadable settings were changed")
+
     def test_new_hooks_file_and_no_codex_without_the_option(self):
         self.assertEqual(self.run_install("--yes", env=self.env).returncode, 0)
         self.assertFalse(self.hooks.exists(), "hooks.json written without --codex")

@@ -531,16 +531,25 @@ def main(argv=None) -> int:
     if not HOOK.is_file() or not (HERE / "lib" / "secret-patterns.grep").is_file():
         print(f"hook.py or lib/secret-patterns.grep missing next to {Path(__file__).name}: refusing.", file=sys.stderr)
         return 1
+    codex_hooks = codex_dir() / "hooks.json"
+    if args.uninstall:
+        # each part is removed on its own: one that fails or is declined does not keep the others
+        falliti = []
+        if apply_hooks(config_dir() / "settings.json", EVENTS, args, "Claude Code") != 0:
+            falliti.append("Claude Code settings")
+        if codex_hooks.is_file() or codex_hooks.is_symlink():
+            if apply_hooks(codex_hooks, CODEX_EVENTS, args, "Codex") != 0:
+                falliti.append("Codex hooks.json")
+        launchagent_remove(args.dry_run)
+        if falliti:
+            print("Uninstall incomplete, not changed: " + ", ".join(falliti) + ". The other parts were handled.",
+                  file=sys.stderr)
+            return 1
+        return 0
     rc = apply_hooks(config_dir() / "settings.json", EVENTS, args, "Claude Code")
     if rc != 0:
         return rc
-    codex_hooks = codex_dir() / "hooks.json"
-    if args.uninstall:
-        if codex_hooks.is_file() or codex_hooks.is_symlink():
-            rc = apply_hooks(codex_hooks, CODEX_EVENTS, args, "Codex")
-            if rc != 0:
-                return rc
-    elif args.codex:
+    if args.codex:
         if not codex_dir().is_dir():
             print(f"Codex folder {codex_dir()} not found: Codex hook skipped (set CODEX_HOME if it lives elsewhere).")
         else:
@@ -549,12 +558,8 @@ def main(argv=None) -> int:
                 return rc
             if not args.dry_run:
                 print("Codex runs a new hook only once it is trusted: open /hooks in Codex and trust this one.")
-    if args.uninstall:
-        launchagent_remove(args.dry_run)
-    else:
-        launchagent_install(args.interval, args.dry_run, args.yes, args.launchagent)
+    launchagent_install(args.interval, args.dry_run, args.yes, args.launchagent)
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
