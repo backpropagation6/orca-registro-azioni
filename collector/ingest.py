@@ -811,7 +811,11 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
             bers, passi = bersaglio_e_url(nome, args)
             legacy[cid] = _nuova_azione("codex", f"codex:{cid}", sid_corr, ts, agente, af, sess["cartella"],
                                         str(p.get("name") or pt), bers, passi, path, fonte.n())
-            fonte.aggiungi(ts, "azione-precedente", f"codex:{cid}", f"{nome} {legacy[cid]['_bers_m'][:200]}", bers)
+            # provenance reads the whole command, like the CommandExecution and exec branches
+            testo_fonte = (riduci_comando_env(args["command"]) if isinstance(args, dict)
+                           and isinstance(args.get("command"), str) else bers)
+            fonte.aggiungi(ts, "azione-precedente", f"codex:{cid}", f"{nome} {legacy[cid]['_bers_m'][:200]}",
+                           testo_fonte)
         elif t == "response_item" and pt == "function_call_output":
             cid = p.get("call_id")
             out = p.get("output")

@@ -91,15 +91,29 @@ def riassumi_input(inp: dict, cerca_url: bool = False) -> tuple[str, list[str]]:
 
 
 # An environment-file name anywhere in the text: `.env`, `.env.local`, `prod.env` (not `.envrc`).
-_NOME_ENV_RE = re.compile(r"""[^\s<>|&;()=:]*\.env(?:\.[\w.-]+)?(?![\w-])""")
+# Only ever searched, never extracted: no prefix, so the search stays linear on a long word.
+_NOME_ENV_RE = re.compile(r"""\.env(?:\.[\w.-]+)?(?![\w-])""")
 # Any construct that can write: a redirection (`>`, `>>`, `>|`, `&>`), a heredoc, or a command that
 # writes or moves files. Deliberately broad: it is only ever combined with an environment-file name.
 _SCRITTURA_RE = re.compile(
     r"""> | <<(?!<)
       | (?<![\w./-])(?:tee|cp|mv|install|ln|rsync|truncate)(?![\w.-])
-      | (?<![\w./-])dd\b[^;&|\n]*\bof=
       | (?<![\w./-])(?:sed|perl|ruby|awk|gawk|ed|ex|vi|vim|python[\d.]*|node)(?![\w.-])""",
     re.X)
+# The directory part of a word (`/usr/bin/tee` -> `tee`). Anchored at the start of a word and with
+# `/` outside the repeated class, so a long word costs one scan.
+_DIRECTORY_RE = re.compile(r"(?<![^\s<>|&;()`${}=:])(?:[^\s<>|&;()`${}=:/]*/)+(?=[^\s/<>|&;()`${}])")
+# `dd ... of=` within one simple command, checked per segment so the time stays linear
+_DD_RE = re.compile(r"(?<![\w./-])dd\b")
+_OF_RE = re.compile(r"\bof=")
+
+
+def _dd_scrive(testo: str) -> bool:
+    for seg in re.split(r"[;&|\n]", testo):
+        m = _DD_RE.search(seg)
+        if m and _OF_RE.search(seg, m.end()):
+            return True
+    return False
 
 
 SEGNAPOSTO_ENV = "<scrittura su file di ambiente>"  # a CONSTANT: never a piece of the command
@@ -124,8 +138,8 @@ def riduci_comando_env(cmd: str) -> str:
     piatto = re.sub(r"""['"\\]""", "", piatto)
     if not _NOME_ENV_RE.search(piatto):
         return cmd
-    senza_dir = re.sub(r"[^\s<>|&;()`${}=:]*/(?=[^\s/<>|&;()`${}])", "", piatto)
-    if _SCRITTURA_RE.search(piatto) or _SCRITTURA_RE.search(senza_dir):
+    senza_dir = _DIRECTORY_RE.sub("", piatto)
+    if any(_SCRITTURA_RE.search(t) or _dd_scrive(t) for t in (piatto, senza_dir)):
         return SEGNAPOSTO_ENV
     return cmd
 
@@ -164,12 +178,49 @@ def comando_intero() -> bool:
     return os.environ.get(ENV_COMANDO_INTERO) == "1"
 
 
+# a command longer than this, once heredoc bodies are dropped, is stored as its length only:
+# the parser costs about 10 microseconds per character on hostile input
+_LUNGHEZZA_MAX = 20_000
+# `<<WORD`, `<<-WORD`, `<<'WORD'`, `<<"WORD"`, `<<\WORD`; not the here-string `<<<`
+_HEREDOC_RE = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]{1,80})'|"([^"\n]{1,80})"|\\?([A-Za-z0-9_.-]{1,80}))""")
+_PEZZI_OPERATORE = re.compile(r"\(\(|&&|\|\||;;|\|&|[;&|()\n]")
+
+
+def _sembra_token(w: str) -> bool:
+    """A word shaped like a key or a token: never shown, even where a program name goes."""
+    return len(w) > 32 or (len(w) >= 16 and any(c.isdigit() for c in w))
+
+
+def _senza_corpi_heredoc(cmd: str) -> str:
+    """The command without heredoc bodies: each body line is dropped up to its terminator line
+    (a terminator never found drops everything after the heredoc line)."""
+    out: list[str] = []
+    attesi: list[tuple[bool, str]] = []
+    for riga in cmd.split("\n"):
+        if attesi:
+            dash, fine = attesi[0]
+            r = riga.rstrip("\r")
+            if (r.lstrip("\t") if dash else r) == fine:
+                attesi.pop(0)
+            continue
+        out.append(riga)
+        attesi = [(m.group(1) == "-", m.group(2) or m.group(3) or m.group(4))
+                  for m in _HEREDOC_RE.finditer(riga)]
+    return "\n".join(out)
+
+
 def riassumi_comando(cmd: str) -> str:
     """Reduced form of a shell command: `curl -u a:b https://x | jq .k > out` -> `curl … | jq …`.
 
-    A command that does not parse (an open quote) becomes `<comando: N car.>`. After a heredoc
-    (`<<`) only the line of the heredoc is read: the lines below are its body, not commands."""
-    lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()\n")
+    Heredoc bodies are dropped before parsing, and a backslash-newline joins two lines. Groups
+    whose content is not a command in the shown position (`$( )`, `=( )`, `<( )`, `>( )`,
+    `(( ))`, `f()`) are hidden whole; a `(` where a command starts is a subshell and is read.
+    A word shaped like a token is never shown. A command that does not parse (an open quote),
+    or that is longer than `_LUNGHEZZA_MAX`, becomes `<comando: N car.>`."""
+    testo = re.sub(r"\\\r?\n", " ", _senza_corpi_heredoc(cmd))
+    if len(testo) > _LUNGHEZZA_MAX:
+        return f"<comando: {len(cmd)} car.>"
+    lex = shlex.shlex(testo, posix=True, punctuation_chars=";&|()\n")
     lex.whitespace = " \t\r"
     lex.commenters = ""
     try:
@@ -182,7 +233,8 @@ def riassumi_comando(cmd: str) -> str:
     stato = "inizio"         # inizio | dopo_involucro | sottocomando | argomenti
     prog = ""
     salta = False            # the next word is the target of a redirection, or the value of an option
-    heredoc = False
+    gruppo = 0               # depth of a hidden group
+    prec: str | None = None  # previous word or operator piece
 
     def chiudi():
         nonlocal seg, nascosto
@@ -194,25 +246,30 @@ def riassumi_comando(cmd: str) -> str:
 
     for i, w in enumerate(parole):
         if set(w) <= _PUNTEGGIATURA:
-            if salta and w == "&":
-                continue                       # `>&2`: still the redirection
-            salta = False
-            chiudi()
-            op = w.replace("\n", "")
-            if op:
-                out.append(op)
-            if "\n" in w:
-                if heredoc:
-                    if not out or not out[-1].endswith(ALTRO):
-                        out.append(ALTRO)
-                    break
-                if not op:
-                    out.append(";")
-            stato, prog = "inizio", ""
+            for op in _PEZZI_OPERATORE.findall(w):
+                if gruppo:
+                    gruppo += op.count("(") - op.count(")")
+                    gruppo = max(gruppo, 0)
+                    prec = op
+                    continue
+                inizio_comando = prec is None or (set(prec) <= _PUNTEGGIATURA and prec != ")")
+                if op == "((" or (op == "(" and not inizio_comando):
+                    gruppo, nascosto, salta = len(op), True, False
+                    prec = op
+                    continue
+                if salta and op == "&":
+                    prec = op
+                    continue                   # `>&2`: still the redirection
+                salta = False
+                chiudi()
+                out.append(";" if op == "\n" else op)
+                stato, prog, prec = "inizio", "", op
             continue
+        if gruppo:
+            nascosto, prec = True, w
+            continue
+        prec = w
         if set(w) <= {"<", ">"}:
-            if w == "<" and i + 1 < len(parole) and parole[i + 1].startswith("<"):
-                heredoc = True
             salta, nascosto = True, True
             continue
         if w.isdigit() and i + 1 < len(parole) and set(parole[i + 1]) <= {"<", ">"}:
@@ -226,7 +283,7 @@ def riassumi_comando(cmd: str) -> str:
                 salta = stato == "dopo_involucro" and w in _INVOLUCRI.get(prog, ())
                 continue
             nome = w.rstrip("/").rsplit("/", 1)[-1]
-            if not _PAROLA_PROGRAMMA.fullmatch(nome):
+            if not _PAROLA_PROGRAMMA.fullmatch(nome) or _sembra_token(nome):
                 seg.append(ALTRO)
                 stato = "argomenti"
                 continue
@@ -235,7 +292,7 @@ def riassumi_comando(cmd: str) -> str:
             stato = "dopo_involucro" if nome in _INVOLUCRI else (
                 "sottocomando" if nome in _CON_SOTTOCOMANDO else "argomenti")
             continue
-        if stato == "sottocomando" and _PAROLA_SOTTOCOMANDO.fullmatch(w):
+        if stato == "sottocomando" and _PAROLA_SOTTOCOMANDO.fullmatch(w) and not _sembra_token(w):
             seg.append(w)
             stato = "argomenti"
             continue

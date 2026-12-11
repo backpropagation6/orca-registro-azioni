@@ -11,6 +11,8 @@ What it masks (replaced with `<mascherato>` or `<email>`):
     `"password": "..."`, `\\"password\\":\\"...\\"`, `OPENAI_KEY=...`, `DB_PASS=...`,
     `--token ...`, `--password=...`; with `curl` also `-u user:pass`, `-uuser:pass`, `-sSu user:pass`, `--user[=]user:pass`, `--proxy-user[=]`/`-U` and `-b`/`--cookie`;
   - the whole value of a `Cookie` header or assignment (all the `k=v; ...`);
+  - the value of a header passed with `-H`/`--header` whose name is not in `_HEADER_INNOCUI`
+    (a lone variable reference outside single quotes stays);
   - sensitive query-string parameters (`?token=...&sig=...&X-Goog-Signature=...`, also with
     a percent-encoded name);
   - email addresses (the domain stays: `<email>@example.it`), also in `Name <email>`.
@@ -184,6 +186,29 @@ _ASSEGNA_PRE_RE = re.compile(_ASSEGNA_PRE, re.I)
 # the value with 2^k - 1 backslashes: `\"`, `\\\"`, ...
 _SERIE_RE = re.compile(r"""(?<!\\)(\\+)(["'])""")
 LIMITE_SERIE = 4096
+# A header passed with `-H` or `--header` (curl, wget, http clients): the value is masked unless the
+# header name is in `_HEADER_INNOCUI`, whatever the name says (`X-Tok`, `X-Session` and any custom
+# name). A value that is only a variable reference outside single quotes stays (`-H "X-Tok: $T"`).
+_HEADER_INNOCUI = frozenset((
+    "accept", "accept-charset", "accept-encoding", "accept-language", "anthropic-beta", "anthropic-version",
+    "cache-control", "connection", "content-encoding", "content-length", "content-type", "dnt", "host",
+    "if-match", "if-modified-since", "if-none-match", "notion-version", "origin", "pragma", "prefer",
+    "range", "referer", "upgrade-insecure-requests", "user-agent", "x-github-api-version", "x-requested-with",
+))
+_HEADER_RE = re.compile(
+    r"""((?<![\w-])(?:-H|--header)(?:[ \t]{1,5}|=)(?P<q>["'])?(?P<nome>[A-Za-z0-9][A-Za-z0-9_-]{0,60})[ \t]{0,5}:[ \t]{0,5})"""
+    r"""(?P<valore>(?(q)(?:(?!(?P=q))[^\n]){1,4000}|[^\s"']{1,4000}))""")
+_SOLO_VARIABILE = re.compile(r"\$(?:\{[^}\s]{1,200}\}|[A-Za-z_][A-Za-z0-9_]{0,100})")
+
+
+def _header_sub(m: re.Match) -> str:
+    v = m.group("valore")
+    if (m.group("nome").lower() in _HEADER_INNOCUI or MASK in v
+            or (m.group("q") != "'" and _SOLO_VARIABILE.fullmatch(v.strip()))):
+        return m.group(0)
+    return m.group(1) + MASK
+
+
 # Cookie: the whole value, up to end of line or double quote (several k=v; k2=v2 pairs).
 _COOKIE_RE = re.compile(r"""(\b(?:set-)?cookie[ \t]{0,3}[:=][ \t]{0,3})(?!<mascherato>)([^\s"'][^\n"']{0,4000})""", re.I)
 # Value of a flag: the whole shell word (quoted segments and bare ones concatenated, `\x` counts
@@ -906,6 +931,7 @@ def _un_giro(s: str) -> str:
     s = _URL_USERINFO_RE.sub(lambda m: m.group(1) + MASK + "@", s)
     s = _BEARER_RE.sub(lambda m: m.group(1) + MASK, s)
     s = _COOKIE_RE.sub(lambda m: m.group(1) + MASK, s)
+    s = _HEADER_RE.sub(_header_sub, s)
     # structures are a kind of `_sostituisci`: nothing is removed first, so the curl word and every
     # trigger inside a masked list still count
     specie = [(_CERCA_STRUTTURA, None, "struttura"), (_FLAG_PRE_RE, _FLAG_RE, "flag")]

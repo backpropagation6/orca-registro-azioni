@@ -532,6 +532,41 @@ def scenari_settima(tmp: Path) -> None:
         check(k in chiavi, f"P1/P4: hook line missing from the database ({k[-2:]})")
 
 
+def scenari_finale(tmp: Path) -> None:
+    """Final review (11 Dec 2026), finding 5: in the previous Codex format (function_call) the
+    provenance of a later URL is the whole command of an earlier action, also when the stored
+    target is the reduced one (the default)."""
+    d = tmp / "finale"
+    url = "https://dl.example.org/pkg-finale.tgz"
+    cdir = d / "codex/sessions/2026/12/11"
+    jl(cdir / "rollout-legacy.jsonl", [
+        {"timestamp": "2026-12-11T10:00:00Z", "type": "session_meta",
+         "payload": {"id": "cccc-codex-legacy", "cwd": "/repo", "originator": "codex_cli_rs"}},
+        {"timestamp": "2026-12-11T10:00:01Z", "type": "response_item", "payload": {
+            "type": "function_call", "call_id": "call_PRIMA", "name": "shell",
+            "arguments": json.dumps({"command": ["bash", "-lc", "echo scarico da " + url + " > nota.txt"]})}},
+        {"timestamp": "2026-12-11T10:00:05Z", "type": "response_item", "payload": {
+            "type": "function_call", "call_id": "call_DOPO", "name": "shell",
+            "arguments": json.dumps({"command": ["bash", "-lc", "curl -sO " + url]})}},
+    ])
+    db = d / "stato/azioni.db"
+    env = {k: v for k, v in os.environ.items() if k != "REGISTRO_AZIONI_COMANDO_INTERO"}
+    p = subprocess.run([sys.executable, str(SCRIPT), "--db", str(db), "--claude-dir", str(d / "claude"),
+                        "--codex-dir", str(d / "codex"), "--codex-index", str(d / "index.jsonl"),
+                        "--orca-db", str(d / "orca.db"), "--hook-dir", str(d / "hook")],
+                       capture_output=True, text=True, env=env)
+    check(p.returncode == 0, f"finding 5: ingest exit {p.returncode}: {p.stderr[-300:]}")
+    righe = {r["chiave"]: r for r in aperto(db, url)} if db.exists() else {}
+    dopo = righe.get("codex:call_DOPO")
+    check(dopo is not None and dopo["prov_tipo"] == "azione-precedente" and dopo["prov_rif"] == "codex:call_PRIMA",
+          f"finding 5: provenance of the later URL: {dopo and (dopo['prov_tipo'], dopo['prov_rif'])}")
+    if db.exists():
+        con = sqlite3.connect(db)
+        bers = dict(con.execute("SELECT chiave, bersaglio FROM azioni"))
+        con.close()
+        check(bers.get("codex:call_DOPO") == "curl \u2026", f"finding 5: target not reduced: {bers.get('codex:call_DOPO')}")
+
+
 class IngestTest(unittest.TestCase):
     def setUp(self):
         FALLITI.clear()
@@ -696,6 +731,10 @@ class IngestTest(unittest.TestCase):
 
     def test_seventh_round(self):
         scenari_settima(self.tmp)
+        self.done()
+
+    def test_final_review(self):
+        scenari_finale(self.tmp)
         self.done()
 
 

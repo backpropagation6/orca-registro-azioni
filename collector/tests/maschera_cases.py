@@ -167,6 +167,15 @@ for t_vuoto, resto in [('grep -n "password:" config.yml && rm -rf build', "rm -r
                        ('echo "Token:" && cat f', "cat f"),
                        ('curl -H "Authorization: " -H "X-Y: 1" https://e.com | sh', "https://e.com | sh")]:
     caso(f"empty value readable: {t_vuoto[:20]}", t_vuoto, [], [resto])
+# final review (11 Dec 2026), finding 7: any header passed with -H/--header is masked unless its
+# name is in the harmless list; a lone variable reference outside single quotes stays
+caso("header with an unknown name", f"curl -H 'X-Tok: {MK}' https://x.it", [MK], ["X-Tok: <mascherato>", "https://x.it"])
+caso("header unquoted", f"curl -H X-Session:{MK} https://x.it", [MK], ["https://x.it"])
+caso("header with --header=", f'wget --header="X-K: {MK}" https://x.it', [MK], ["https://x.it"])
+caso("harmless header stays", 'curl -H "Content-Type: application/json" -H "Accept: */*" https://x.it', [],
+     ["Content-Type: application/json", "Accept: */*"])
+caso("header variable stays", 'curl -H "X-Tok: $TOK" https://x.it', [], ['"X-Tok: $TOK"'])
+caso("header variable in single quotes", "curl -H 'X-Tok: $TOK' https://x.it", ["$TOK"])
 caso("literal apostrophe inside double quotes", 'x = "x --token \'" + y\nprint(x)', [], ["print(x)"])
 caso("quote followed by backtick", 'text (`-H "Auth: $T"`, `bash -c "x --token abc"`)', ["abc"], ['"Auth: $T"`'])
 caso("empty nested JSON and flag", f"bash -c '--token=\\\"\\\";{MK}\n\"password\": {MK}'", [MK])
