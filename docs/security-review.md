@@ -81,7 +81,7 @@ A sixth review of commit 77ec6f2 confirmed the three earlier fixes and returned 
 
 ## Review of the pull requests, 11 December 2026
 
-The pull requests #1 to #7 (#7 is the type fix) were read together, merged in a scratch branch in the order #1, #6, #2, #3, #4, #5, #7. The first round returned NOT APPROVED, the second APPROVED WITH RESERVATIONS, the third NOT APPROVED, the fourth APPROVED WITH RESERVATIONS (minor findings only); every finding of the four rounds was fixed in the branch of its pull request.
+The pull requests #1 to #7 (#7 is the type fix) were read together, merged in a scratch branch in the order #1, #6, #2, #3, #4, #5, #7. The first round returned NOT APPROVED, the second APPROVED WITH RESERVATIONS, the third NOT APPROVED, the fourth and a fifth targeted reading APPROVED WITH RESERVATIONS (minor findings only); every finding of the five readings was fixed in the branch of its pull request.
 
 First round:
 
@@ -117,7 +117,7 @@ Third round:
 | 4: every `-H` reread its word up to 4,000 characters, so a hostile text took seconds and the hook lost the row | a flag that falls inside a word already read is skipped [own measurement, 11 Dec 2026: `"-H'" * 33000`, 13.5 s with `maschera.py` at commit `8da783c`, under 0.05 s after, N=1; the probes are in `maschera_cases.py`] | `maschera_cases.py`, `N3 headers` timing probes (`-H'`, `-H"`, `--header=`, `-H/`, `-HX\`, `-H$'`) |
 | 5: the first header reading consumed `--token`, `api_key=` or `token='` before their own rules saw them, and the comparison of the second round was made against the first-round rule, not against `main` | the first reading is gone: headers are read only once the other rules no longer change the text, so every value `main` masked stays masked. `collector/tests/differenziale_maschera.py` against `main`: 0 values left readable that `main` hid, every output idempotent, convergent and a subsequence of its input, on seeds 1 to 10 with 60,000 random texts each after the fourth round, grep cases excluded [own measurement, 11 Dec 2026]. Run with `maschera.py` at commit `8da783c` (before this fix) in place of the new one, the same generator finds 4 such texts on seed 2 with 200,000 texts | `maschera_cases.py`, case `N3 value shaped like a flag`; `differenziale_maschera.py` |
 | 6: heredoc delimiters not recognized | covered by the `<<` count of finding 2 | `test_bersaglio.py::test_third_round_cases` |
-| 7: `<mascherato>` read as a redirection when a hook command was reduced | `_bersaglio_hook` replaces the mask with a plain word before reducing | `test_ingest.py::test_hook_whole_command_reduced` |
+| 7: `<mascherato>` read as a redirection when a hook command was reduced | `_bersaglio_hook` replaced the mask with a plain word before reducing; since the fifth reading such a command is stored as `<comando: N car.>` (below) | `test_ingest.py::test_hook_whole_command_reduced` |
 | 8: this file named functions that no longer exist and counted the pull requests wrongly | note at the top, count fixed | none (documentation) |
 | N2, other shell tools: a whole command written by the hook for a tool other than Bash stayed whole | the hook marks each row with `comando` (true when the tool input carries a command); ingest reduces those rows | `test_hook.py`, `test_ingest.py::test_hook_whole_command_reduced` (PowerShell) |
 | N3, residues: escaped quotes inside double quotes, `-H$'X: v'`, a quote never closed | the word reading follows escapes, treats `$'...'` as a quote and runs a never-closed quote to the end of the line | `maschera_cases.py`, cases `N3 escaped quotes in the value`, `N3 ANSI-C quoted header`, `N3 quote never closed` |
@@ -133,6 +133,13 @@ Fourth round (APPROVED WITH RESERVATIONS, minor findings only):
 | B2: a quoted heredoc delimiter followed by more text (`<<'EO'F`, `<<"EOF"x`) was read as a shorter delimiter | the end-of-word check applies to every form of delimiter, so the `<<` count fails and the command becomes `<comando: N car.>` | `test_bersaglio.py::test_third_round_cases` |
 | B3: on a text that does not reach the fixed point the header rule never ran | it runs once on the last text | `maschera_cases.py`, `N3 header after a text without fixed point` |
 | B4: a Codex command given as argv was joined with spaces, so an argument holding `;` or a newline was read as more commands | joined with `shlex.join` | `test_ingest.py::test_codex_argv_keeps_word_boundaries` |
-| B5: with the hook writing whole commands and ingest reducing them, a mask that covered `<<EOF` let body lines through | a whole command of several lines already masked by the hook becomes `<comando: N car.>`; README EN and IT | `test_ingest.py::test_hook_whole_command_reduced` |
+| B5: with the hook writing whole commands and ingest reducing them, a mask that covered `<<EOF` let body lines through | a whole command of several lines already masked by the hook became `<comando: N car.>`; widened in the fifth reading (below) | `test_ingest.py::test_hook_whole_command_reduced` |
 
-Results on the scratch branch with every pull request merged, after the fourth round: `python3 -m unittest discover -s collector/tests` 80 tests passing; `orca plugin test .` 33 passing, 0 failing; `orca plugin check .` exit 0; `tsc --noEmit` 0 errors (9 on `main` before the type fix); `gitleaks dir . --redact` no leaks found.
+Fifth reading, targeted on the fixes of the fourth (APPROVED WITH RESERVATIONS, two minor variants):
+
+| Finding | Fix | Test |
+| --- | --- | --- |
+| B4 variant: in a Codex argv the text after any `-c` was read as a shell script (`psql -c`, `python3 -c`) | only when the program is a shell (`bash`, `sh`, `zsh`, `dash`, `ksh`, `fish`) | `test_ingest.py::test_codex_argv_keeps_word_boundaries` |
+| B5 variant: on one line too, a hook mask could eat `$(` or a backtick and let words through | with the hook writing whole commands and ingest reducing them, a command in which the hook masked something becomes `<comando: N car.>`; README EN and IT | `test_ingest.py::test_hook_whole_command_reduced` |
+
+Results on the scratch branch with every pull request merged, after the fifth reading: `python3 -m unittest discover -s collector/tests` 80 tests passing; `orca plugin test .` 33 passing, 0 failing; `orca plugin check .` exit 0; `tsc --noEmit` 0 errors (9 on `main` before the type fix); `gitleaks dir . --redact` no leaks found.
