@@ -354,5 +354,63 @@ class CodexReviewTest(_Base):
         self.assertFalse(run.called)
 
 
+class CodexHookTest(_Base):
+    """--codex registers the hook in <CODEX_HOME>/hooks.json (PostToolUse only); --uninstall removes it."""
+
+    def setUp(self):
+        super().setUp()
+        self.codex = self.tmp / "codex-home"
+        self.codex.mkdir(mode=0o700)
+        self.hooks = self.codex / "hooks.json"
+        self.env = {"CODEX_HOME": str(self.codex)}
+
+    def codex_ours(self):
+        data = json.loads(self.hooks.read_text())
+        return {ev: [h for g in lst for h in g["hooks"] if str(HOOK) in h["command"]]
+                for ev, lst in data["hooks"].items()}
+
+    def test_install_idempotent_and_uninstall_restores(self):
+        prima = {"description": "mine", "hooks": {"PreToolUse": [OTHER]}}
+        self.hooks.write_text(json.dumps(prima, indent=2))
+        p = self.run_install("--yes", "--codex", env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("/hooks", p.stdout)
+        data = json.loads(self.hooks.read_text())
+        self.assertEqual(set(data), {"description", "hooks"}, "Codex refuses unknown top-level keys")
+        self.assertEqual(data["hooks"]["PreToolUse"], [OTHER])
+        mine = self.codex_ours()
+        self.assertEqual(len(mine["PostToolUse"]), 1)
+        self.assertNotIn("PostToolUseFailure", data["hooks"])
+        self.assertEqual((mine["PostToolUse"][0]["timeout"], mine["PostToolUse"][0]["async"]), (5, True))
+        self.assertEqual(len(self.ours("PostToolUseFailure")), 1, "Claude Code settings still written")
+        once = self.hooks.read_text()
+        self.assertEqual(self.run_install("--yes", "--codex", env=self.env).returncode, 0)
+        self.assertEqual(self.hooks.read_text(), once, "second run changed hooks.json")
+        p = self.run_install("--uninstall", "--yes", env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(self.hooks.read_text()), prima)
+
+    def test_new_hooks_file_and_no_codex_without_the_option(self):
+        self.assertEqual(self.run_install("--yes", env=self.env).returncode, 0)
+        self.assertFalse(self.hooks.exists(), "hooks.json written without --codex")
+        p = self.run_install("--yes", "--codex", env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(len(self.codex_ours()["PostToolUse"]), 1)
+        self.assertEqual(self.hooks.stat().st_mode & 0o777, 0o600)
+        self.run_install("--uninstall", "--yes", env=self.env)
+        self.assertNotIn("PostToolUse", json.loads(self.hooks.read_text()).get("hooks", {}))
+
+    def test_missing_codex_folder_is_skipped(self):
+        p = self.run_install("--yes", "--codex", env={"CODEX_HOME": str(self.tmp / "nope")})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("not found", p.stdout)
+        self.assertFalse((self.tmp / "nope").exists())
+
+    def test_dry_run_writes_nothing(self):
+        p = self.run_install("--dry-run", "--codex", env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertFalse(self.hooks.exists())
+        self.assertIn("hooks.json not written", p.stdout)
+
 if __name__ == "__main__":
     unittest.main()
