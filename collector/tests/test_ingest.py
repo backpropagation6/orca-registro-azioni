@@ -279,6 +279,8 @@ def scenari_review(tmp: Path) -> None:
     jl(rotto, [assistant("gggg-illeggibile", "2026-11-27T09:50:00Z", [
         {"type": "tool_use", "id": "toolu_ROTTO", "name": "Read", "input": {"file_path": "/z"}}], "g1")])
     os.chmod(rotto, 0)
+    # root reads a file with mode 0 anyway: the "unreadable file" checks of B1 cannot hold there
+    leggibile_comunque = hasattr(os, "geteuid") and os.geteuid() == 0
     # Codex: the real B3 case (exec blocked by the gate, no completed item) and an exec without output
     cdir = base / "codex/sessions/2026/12/08"
     jl(cdir / "rollout-gate.jsonl", [
@@ -324,12 +326,16 @@ def scenari_review(tmp: Path) -> None:
 
     # B1 + B2: anomalous lines and null name stop nothing; the unreadable file is listed, exit 3
     p = run("ingest")
-    check(p.returncode == 3, f"B1: unreadable file, expected exit 3, got {p.returncode}")
-    check("gggg-illeggibile" in p.stderr, "B1: the unreadable file is not listed on stderr")
+    if leggibile_comunque:
+        print("B1: running as root, unreadable-file checks skipped (mode 0 does not stop root)", file=sys.stderr)
+    else:
+        check(p.returncode == 3, f"B1: unreadable file, expected exit 3, got {p.returncode}")
+        check("gggg-illeggibile" in p.stderr, "B1: the unreadable file is not listed on stderr")
     check("unreadable or non-object JSON lines" in p.stderr, "B2: anomalous lines are not reported")
     c = sqlite3.connect(db)
-    check(c.execute("SELECT COUNT(*) FROM file_letti WHERE percorso LIKE '%gggg%'").fetchone()[0] == 0,
-          "B1: unreadable file recorded as read")
+    if not leggibile_comunque:
+        check(c.execute("SELECT COUNT(*) FROM file_letti WHERE percorso LIKE '%gggg%'").fetchone()[0] == 0,
+              "B1: unreadable file recorded as read")
     ag = dict(c.execute("SELECT chiave, agente FROM azioni").fetchall())
     check("claude:toolu_NOMENULL" in ag and "claude:toolu_CORTO" in ag, "B2: actions lost because of an anomalous record")
     c.close()

@@ -12,9 +12,9 @@ It has two parts:
 ## Requirements
 
 - Orca 1.4.248 or later (the manifest `engines` value). The panel was last run against 1.4.304.
-- Python 3.9 or later for the collector. The tests were run on Python 3.9.6 on macOS.
+- Python 3.9 or later for the collector. The tests were run on Python 3.9.6 on macOS, and the collector test suite also on Python 3.13 on Linux.
 - Claude Code, if you want the live hook. Codex sessions are read from `~/.codex/sessions` by `ingest.py`; `install.py` does not register a Codex hook.
-- Developed and tested on macOS. The collector uses only the standard library and may run elsewhere, but that is untested. The optional LaunchAgent is macOS only. The default path of the Orca agent-identity database (used to tell Orca-launched agents apart) is the macOS one; without it, agents are simply not marked as launched by Orca.
+- Developed and tested on macOS. The collector uses only the standard library and may run elsewhere. On Linux only the collector test suite has been run; the hook with a real Claude Code session is untested there. The optional LaunchAgent is macOS only. The default path of the Orca agent-identity database (used to tell Orca-launched agents apart) is the macOS one; without it, agents are simply not marked as launched by Orca.
 
 ## Install
 
@@ -67,7 +67,7 @@ Both are in Orca, Settings, Plugins, Action registry.
 
 ## Development and tests
 
-- Collector: `python3 -m unittest discover -s collector/tests -v`. Every test runs in a temporary home and never touches your settings or registry; the LaunchAgent is only ever dry-run, and a stub stands in for `launchctl`. Timing checks keep the best of several runs and are skipped, with the reason, when the machine is busy. Wall time for the 30 tests ranged from 41 to 178 seconds [own measurement, 5 full runs on one laptop, load average 1 to 3].
+- Collector: `python3 -m unittest discover -s collector/tests -v`. Every test runs in a temporary home and never touches your settings or registry; the LaunchAgent is only ever dry-run, and a stub stands in for `launchctl`. Timing checks keep the best of several runs and are skipped, with the reason, when the machine is busy. The suite has 62 tests. When an earlier version had 30, wall time ranged from 41 to 178 seconds [own measurement, 5 full runs on one laptop, load average 1 to 3]; the 62 tests took 134 seconds on Linux [own measurement, N=1, Python 3.13 in a container]. Run as root, the checks on an unreadable file are skipped, because mode 0 does not stop root.
 - Panel: `orca plugin test .` (worker against a fake database, panel with mock data, Italian and English) and `orca plugin check .` (renders the panel on the real worker for each scenario in `src/panel.check.ts`). Setting `REGISTRO_CHECK_DB` to a database file adds a scenario that renders the panel on it.
 - `docs/acceptance.md` records a from-scratch run of the whole chain in a temporary home.
 
