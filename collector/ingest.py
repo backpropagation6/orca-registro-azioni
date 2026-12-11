@@ -73,7 +73,11 @@ CODEX_DIR = HOME / ".codex/sessions"
 CODEX_INDEX = HOME / ".codex/session_index.jsonl"
 # lines written by the PostToolUse hook (hook.py): azioni-YYYY-MM.jsonl
 HOOK_DIR = Path(os.environ.get("REGISTRO_AZIONI_HOOK_DIR") or HOME / ".local/state/registro-azioni/hook")
-ORCA_DB = HOME / "Library/Application Support/orca/agent-hooks/agent-identities.db"
+# Orca keeps its data in the app data folder: `~/Library/Application Support/orca` on macOS. Elsewhere
+# the usual folder of a desktop app is used (`$XDG_CONFIG_HOME` or `~/.config`, then `orca`): an
+# assumption, not checked on an Orca install. `--orca-db` overrides both.
+ORCA_DB = (HOME / "Library/Application Support/orca/agent-hooks/agent-identities.db" if sys.platform == "darwin"
+           else Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "orca/agent-hooks/agent-identities.db")
 MAX_BERSAGLIO = 2000
 ATTESA_DB_S = float(os.environ.get("REGISTRO_AZIONI_ATTESA_S") or 30)
 
