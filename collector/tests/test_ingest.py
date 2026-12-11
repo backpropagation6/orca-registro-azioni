@@ -698,6 +698,36 @@ class IngestTest(unittest.TestCase):
         scenari_settima(self.tmp)
         self.done()
 
+    def test_host_column_is_added_and_filled_on_an_existing_database(self):
+        # a database written before host_inv existed: the old schema, its migrations, two URL rows
+        db = self.tmp / "stato" / "azioni.db"
+        db.parent.mkdir(mode=0o700)
+        con = sqlite3.connect(db)
+        con.executescript(R.SCHEMA + "CREATE INDEX azioni_url_url ON azioni_url(url);")
+        con.execute(f"PRAGMA user_version={R.FORMATO}")
+        for tab, col, tipo in R.MIGRAZIONI:
+            if col != "host_inv":
+                con.execute(f"ALTER TABLE {tab} ADD COLUMN {col} {tipo}")
+        con.executemany("INSERT INTO azioni_url (chiave, url) VALUES (?, ?)",
+                        [("k1", "https://docs.example.com/a"), ("k2", "file:///tmp/x")])
+        con.commit()
+        con.close()
+        os.chmod(db, 0o600)
+        con = R.apri_scrittura(db)
+        try:
+            righe = dict(con.execute("SELECT chiave, host_inv FROM azioni_url").fetchall())
+            self.assertEqual(righe, {"k1": "com.example.docs", "k2": ""})
+            indici = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+            self.assertIn("azioni_url_host", indici)
+            self.assertNotIn("azioni_url_url", indici)
+            self.assertNotIn("azioni_idx_url", indici)
+            piano = " ".join(str(r[-1]) for r in con.execute(
+                "EXPLAIN QUERY PLAN SELECT chiave FROM azioni_url WHERE host_inv = ? OR "
+                "(host_inv >= ? AND host_inv < ?)", ("com.example", "com.example.", "com.example/")))
+            self.assertIn("azioni_url_host", piano)
+        finally:
+            con.close()
+
 
 if __name__ == "__main__":
     unittest.main()

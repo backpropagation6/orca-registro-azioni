@@ -51,6 +51,7 @@ MAX_VISIBILE = _bersaglio_mod.MAX_VISIBILE
 pulisci_url = _bersaglio_mod.pulisci_url
 trova_url = _bersaglio_mod.trova_url
 chiave_url = _bersaglio_mod.chiave_url
+host_inverso = _bersaglio_mod.host_inverso
 testo_di = _bersaglio_mod.testo_di
 riassumi_input = _bersaglio_mod.riassumi_input
 riduci_comando_env = _bersaglio_mod.riduci_comando_env
@@ -95,7 +96,6 @@ CREATE TABLE IF NOT EXISTS azioni (
   ingest_ts     TEXT
 );
 CREATE INDEX IF NOT EXISTS azioni_ts ON azioni(ts);
-CREATE INDEX IF NOT EXISTS azioni_idx_url ON azioni(url);
 CREATE INDEX IF NOT EXISTS azioni_sessione ON azioni(sessione);
 CREATE TABLE IF NOT EXISTS azioni_url (      -- every URL opened by an action (browser_batch, commands with several URLs)
   chiave     TEXT NOT NULL,                  -- azioni.chiave
@@ -106,7 +106,6 @@ CREATE TABLE IF NOT EXISTS azioni_url (      -- every URL opened by an action (b
   prov_descr TEXT,
   UNIQUE(chiave, url)
 );
-CREATE INDEX IF NOT EXISTS azioni_url_url ON azioni_url(url);
 CREATE TABLE IF NOT EXISTS azioni_prompt_url ( -- URLs in the prompt of an Agent/Task call and where they came from
   chiave     TEXT NOT NULL,                  -- azioni.chiave of the parent call
   url_chiave TEXT NOT NULL,                  -- chiave_url of the masked URL
@@ -135,7 +134,15 @@ CREATE TABLE IF NOT EXISTS file_letti (
 );
 """
 # Columns added after the first version: they are added to existing databases.
-MIGRAZIONI = [("azioni_url", "esito", "TEXT"), ("azioni", "orca", "TEXT")]  # orca: pane, tab, worktree
+MIGRAZIONI = [("azioni_url", "esito", "TEXT"), ("azioni", "orca", "TEXT"),  # orca: pane, tab, worktree
+              ("azioni_url", "host_inv", "TEXT")]  # host_inv: lib/bersaglio.py host_inverso
+# Indexes on migrated columns, created after the migrations. The old indexes on the full URL
+# are dropped: no query used them (the panel searches by host, and `LIKE '%...%'` cannot use them).
+INDICI = """
+CREATE INDEX IF NOT EXISTS azioni_url_host ON azioni_url(host_inv);
+DROP INDEX IF EXISTS azioni_idx_url;
+DROP INDEX IF EXISTS azioni_url_url;
+"""
 # Format version (PRAGMA user_version). 0 = database of the first steps: agent names without
 # `orca/`, blocked execs missing, URLs without outcome. Files already read are not re-read,
 # so an ingest on top of that format would give a mixed registry: ingest stops and asks for
@@ -303,6 +310,9 @@ def apri_scrittura(p: Path) -> sqlite3.Connection:
     for tab, col, tipo in MIGRAZIONI:
         if col not in {r[1] for r in con.execute(f"PRAGMA table_info({tab})")}:
             con.execute(f"ALTER TABLE {tab} ADD COLUMN {col} {tipo}")
+    con.executescript(INDICI)
+    righe = con.execute("SELECT rowid, url FROM azioni_url WHERE host_inv IS NULL").fetchall()
+    con.executemany("UPDATE azioni_url SET host_inv=? WHERE rowid=?", [(host_inverso(u), r) for r, u in righe])
     con.commit()
     return con
 
@@ -878,8 +888,8 @@ SQL_UPSERT = (
     "fonte_file = CASE WHEN azioni.fonte_file LIKE 'hook:%' THEN excluded.fonte_file ELSE azioni.fonte_file END"
 )
 SQL_UPSERT_URL = (
-    "INSERT INTO azioni_url (chiave, url, esito, prov_tipo, prov_rif, prov_ts, prov_descr) VALUES (?,?,?,?,?,?,?) "
-    "ON CONFLICT(chiave, url) DO UPDATE SET "
+    "INSERT INTO azioni_url (chiave, url, esito, prov_tipo, prov_rif, prov_ts, prov_descr, host_inv) "
+    "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(chiave, url) DO UPDATE SET host_inv = excluded.host_inv, "
     "esito = CASE WHEN excluded.esito = 'senza-esito' AND azioni_url.esito IS NOT NULL THEN azioni_url.esito "
     "ELSE excluded.esito END, "
     + ", ".join(f"{c} = COALESCE(excluded.{c}, azioni_url.{c})" for c in ("prov_tipo", "prov_rif", "prov_ts", "prov_descr"))
@@ -902,7 +912,7 @@ def salva(con: sqlite3.Connection, azioni: list[dict], sess: dict, runtime: str,
                         [a["chiave"]] + [u["url"] for u in righe])
         for u in righe:
             con.execute(SQL_UPSERT_URL, (a["chiave"], u["url"], u["esito"], u["prov_tipo"], u["prov_rif"],
-                                         u["prov_ts"], u["prov_descr"]))
+                                         u["prov_ts"], u["prov_descr"], host_inverso(u["url"])))
         for u in a.get("_prompt_righe", []):
             con.execute("INSERT INTO azioni_prompt_url (chiave, url_chiave, url, prov_tipo, prov_rif, prov_ts, "
                         "prov_descr) VALUES (?,?,?,?,?,?,?) ON CONFLICT(chiave, url_chiave) DO UPDATE SET "
@@ -1012,7 +1022,8 @@ def _salva_una_hook(con: sqlite3.Connection, a: dict, adesso: str) -> tuple[int,
         a["ingest_ts"] = adesso
         con.execute(SQL_UPSERT, [a.get(k) for k in COLONNE])
         for u in a["_url_righe"]:
-            con.execute(SQL_UPSERT_URL, (a["chiave"], u["url"], u["esito"], None, None, None, None))
+            con.execute(SQL_UPSERT_URL, (a["chiave"], u["url"], u["esito"], None, None, None, None,
+                                         host_inverso(u["url"])))
         return int(c is not None), int(c is None), 0
     ag, af = c[0] or "", c[1] or ""
     nuovo_ag = a.get("agente") or ""
