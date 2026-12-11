@@ -2,7 +2,7 @@
 """install.py: register the collector hook in Claude Code settings (and, on macOS, a LaunchAgent).
 
 Usage:
-  python3 install.py [--yes] [--dry-run] [--launchagent] [--interval SECONDS]
+  python3 install.py [--yes] [--dry-run] [--codex] [--launchagent] [--interval SECONDS]
   python3 install.py --uninstall [--yes] [--dry-run]
 
 What it does
@@ -17,12 +17,18 @@ What it does
     atomic (temporary file, fsync, rename). If the file changed after it was read, it is read
     again and our entry is merged into the fresh content; if it keeps changing, the install
     aborts without writing. RESIDUAL RACE: the lock only coordinates installers. A program that
-    writes settings.json in the few microseconds between the last comparison and the rename is
+    writes settings.json in the instant between the last comparison and the rename is
     overwritten (the backup keeps the earlier content). Close Claude Code before installing.
   * `settings.json.registro-azioni-state` records, per install, whether a "hooks" key and our
     event keys existed before; --uninstall gives them back and removes the record.
   * --uninstall removes only the entries whose command has the shape this script writes (two
     words: a Python interpreter, then this hook.py; the interpreter may differ between runs), and gives back event keys that were already there, even empty.
+
+Codex (optional)
+  With --codex, the same steps (diff, confirmation, backup, lock, state record) register hook.py as
+  a PostToolUse hook in <CODEX_HOME or ~/.codex>/hooks.json (Codex has no PostToolUseFailure
+  event). Codex runs a new user hook only after it is trusted: open `/hooks` in Codex and trust it.
+  --uninstall also removes our entry from that file, if it is there.
 
 LaunchAgent (macOS only, optional)
   A periodic `ingest.py` run. It is proposed interactively after the settings step and is
@@ -62,11 +68,16 @@ _spec_d.loader.exec_module(_destinazione)
 HOOK = HERE / "hook.py"
 INGEST = HERE / "ingest.py"
 EVENTS = ("PostToolUse", "PostToolUseFailure")
+CODEX_EVENTS = ("PostToolUse",)  # Codex hooks.json has no PostToolUseFailure
 LABEL = "com.registro-azioni.ingest"
 
 
 def config_dir() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
+def codex_dir() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 
 
 def hook_command() -> str:
@@ -104,12 +115,12 @@ def has_ours(settings: dict, event: str) -> bool:
     return False
 
 
-def with_hook(settings: dict) -> dict:
+def with_hook(settings: dict, events: tuple = EVENTS) -> dict:
     new = json.loads(json.dumps(settings))
     hooks = new.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise ValueError('"hooks" is not an object')
-    for ev in EVENTS:
+    for ev in events:
         lst = hooks.setdefault(ev, [])
         if not isinstance(lst, list):
             raise ValueError(f'"hooks.{ev}" is not a list')
@@ -118,7 +129,8 @@ def with_hook(settings: dict) -> dict:
     return new
 
 
-def without_hook(settings: dict, keep_hooks_key: bool = False, keep_events: frozenset = frozenset()) -> dict:
+def without_hook(settings: dict, keep_hooks_key: bool = False, keep_events: frozenset = frozenset(),
+                 events: tuple = EVENTS) -> dict:
     """Remove our entries. An event list or the "hooks" key that this leaves empty is dropped,
     unless it was already there before (`keep_hooks_key`, `keep_events`: an event key that existed
     in the original, empty or not, comes back as it was)."""
@@ -126,7 +138,7 @@ def without_hook(settings: dict, keep_hooks_key: bool = False, keep_events: froz
     hooks = new.get("hooks")
     if not isinstance(hooks, dict):
         return new
-    for ev in EVENTS:
+    for ev in events:
         lst = hooks.get(ev)
         if not isinstance(lst, list):
             continue
@@ -267,21 +279,21 @@ def state_path(path: Path) -> Path:
     return path.with_name(path.name + ".registro-azioni-state")
 
 
-def original_state(path: Path) -> tuple[bool, frozenset]:
+def original_state(path: Path, events: tuple = EVENTS) -> tuple[bool, frozenset]:
     """(had a "hooks" key, event keys of EVENTS present in it) as they were before the CURRENT
     installation: read from the state file the last install wrote next to the settings. Without it
     (file created by this installer, or state removed): (False, empty)."""
     try:
         data = json.loads(state_path(path).read_text(encoding="utf-8"))
-        return bool(data["had_hooks_key"]), frozenset(ev for ev in data["events"] if ev in EVENTS)
+        return bool(data["had_hooks_key"]), frozenset(ev for ev in data["events"] if ev in events)
     except (OSError, ValueError, KeyError, TypeError):
         return False, frozenset()
 
 
-def _write_state(path: Path, data: dict) -> Path:
+def _write_state(path: Path, data: dict, events: tuple = EVENTS) -> Path:
     hooks = data.get("hooks")
     rec = {"had_hooks_key": "hooks" in data,
-           "events": [ev for ev in EVENTS if isinstance(hooks, dict) and ev in hooks]}
+           "events": [ev for ev in events if isinstance(hooks, dict) and ev in hooks]}
     sp = state_path(path)
     fd = _apri(sp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -289,7 +301,7 @@ def _write_state(path: Path, data: dict) -> Path:
     return sp
 
 
-def write_settings(path: Path, snapshot, transform, installing: bool = False):
+def write_settings(path: Path, snapshot, transform, installing: bool = False, events: tuple = EVENTS):
     """Apply `transform(settings) -> settings` to the CURRENT content of `path` and write it atomically.
 
     `snapshot` is the raw content the user saw in the diff. Under the lock the file is read again:
@@ -299,7 +311,7 @@ def write_settings(path: Path, snapshot, transform, installing: bool = False):
     the meantime the round is repeated, three times at most, then SettingsError.
 
     Residual race, by design: the lock only coordinates programs that use it. A program that writes
-    `settings.json` in the instant between the last comparison and the rename (a few microseconds) is
+    `settings.json` in the instant between the last comparison and the rename is
     overwritten, and the backup holds the earlier content. Close Claude Code before installing.
     With `installing`, the original shape of the settings (was there a "hooks" key, which of our
     event keys) is recorded for this install cycle, for `--uninstall` to give back.
@@ -338,7 +350,7 @@ def write_settings(path: Path, snapshot, transform, installing: bool = False):
                         bf.write(current)
                     os.chmod(backup, mode)
                 if installing:
-                    sp = _write_state(path, data)
+                    sp = _write_state(path, data, events)
                 _prima_della_verifica()
                 if read_raw(path) != current:
                     snapshot = current  # changed under us: read it again and merge again
@@ -458,11 +470,59 @@ def launchagent_remove(dry_run: bool) -> None:
     print(f"LaunchAgent removed: {p}")
 
 
+def apply_hooks(path: Path, events: tuple, args, app: str) -> int:
+    """The settings step for one file (Claude Code settings.json or Codex hooks.json): diff,
+    confirmation, backup, lock, atomic write. Returns an exit code, 0 when done or nothing to do."""
+    try:
+        snapshot = read_raw(path)
+        before = parse_settings(snapshot, path)
+        if args.uninstall:
+            keep_key, keep_events = original_state(path, events)
+            transform = lambda cur: without_hook(cur, keep_key, keep_events, events)  # noqa: E731
+        else:
+            transform = lambda cur: with_hook(cur, events)  # noqa: E731
+        after = transform(before)
+    except (SettingsError, ValueError) as e:
+        print(f"Refusing: {e}", file=sys.stderr)
+        return 1
+
+    if after == before:
+        print(f"Nothing to change in {path} ({'hook not present' if args.uninstall else 'hook already installed'}).")
+        return 0
+    show_diff(path, before, after)
+    if args.dry_run:
+        print(f"\n[dry-run] {path} not written.")
+        return 0
+    print(f"\nNote: the lock only protects against other installers. Close {app} (and any other program "
+          "that edits this file) before confirming: a write that lands in the last instant before the "
+          "rename can be overwritten (the backup keeps the earlier content).")
+    if not confirm(f"\nWrite these changes to {path}? A backup copy is made first.", args.yes):
+        print("Declined: nothing written.")
+        return 3
+    try:
+        written, backup = write_settings(path, snapshot, transform, installing=not args.uninstall, events=events)
+    except (SettingsError, ValueError, OSError) as e:
+        print(f"Refusing: {e}", file=sys.stderr)
+        return 1
+    if written and args.uninstall:
+        try:
+            state_path(path).unlink()
+        except OSError:
+            pass
+    if written:
+        print(f"Written {path}" + (f" (backup: {backup})" if backup else ""))
+    else:
+        print(f"Nothing to change in {path}: it already has the wanted content.")
+    return 0
+
+
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Install or remove the collector hook for Claude Code")
+    ap = argparse.ArgumentParser(description="Install or remove the collector hook for Claude Code (and Codex)")
     ap.add_argument("--yes", action="store_true", help="skip the confirmation question for the settings change")
     ap.add_argument("--uninstall", action="store_true", help="remove only the entries of this copy of hook.py")
     ap.add_argument("--dry-run", action="store_true", help="show what would change, write and run nothing")
+    ap.add_argument("--codex", action="store_true",
+                    help="also register the hook in <CODEX_HOME or ~/.codex>/hooks.json (PostToolUse)")
     ap.add_argument("--launchagent", action="store_true",
                     help="macOS: also install the periodic ingest LaunchAgent (separate opt-in, not covered by --yes)")
     ap.add_argument("--interval", type=int, default=600, help="LaunchAgent period in seconds (default 600)")
@@ -471,53 +531,35 @@ def main(argv=None) -> int:
     if not HOOK.is_file() or not (HERE / "lib" / "secret-patterns.grep").is_file():
         print(f"hook.py or lib/secret-patterns.grep missing next to {Path(__file__).name}: refusing.", file=sys.stderr)
         return 1
-    path = config_dir() / "settings.json"
-    try:
-        snapshot = read_raw(path)
-        before = parse_settings(snapshot, path)
-        if args.uninstall:
-            keep_key, keep_events = original_state(path)
-            transform = lambda cur: without_hook(cur, keep_key, keep_events)  # noqa: E731
-        else:
-            transform = with_hook
-        after = transform(before)
-    except (SettingsError, ValueError) as e:
-        print(f"Refusing: {e}", file=sys.stderr)
-        return 1
-
-    if after == before:
-        print(f"Nothing to change in {path} ({'hook not present' if args.uninstall else 'hook already installed'}).")
-    else:
-        show_diff(path, before, after)
-        if args.dry_run:
-            print(f"\n[dry-run] {path} not written.")
-        else:
-            print("\nNote: the lock only protects against other installers. Close Claude Code (and any other program "
-                  "that edits this file) before confirming: a write that lands in the last instant before the "
-                  "rename can be overwritten (the backup keeps the earlier content).")
-            if not confirm(f"\nWrite these changes to {path}? A backup copy is made first.", args.yes):
-                print("Declined: nothing written.")
-                return 3
-            try:
-                written, backup = write_settings(path, snapshot, transform, installing=not args.uninstall)
-            except (SettingsError, ValueError, OSError) as e:
-                print(f"Refusing: {e}", file=sys.stderr)
-                return 1
-            if written and args.uninstall:
-                try:
-                    state_path(path).unlink()
-                except OSError:
-                    pass
-            if written:
-                print(f"Written {path}" + (f" (backup: {backup})" if backup else ""))
-            else:
-                print(f"Nothing to change in {path}: it already has the wanted content.")
+    codex_hooks = codex_dir() / "hooks.json"
     if args.uninstall:
+        # each part is removed on its own: one that fails or is declined does not keep the others
+        falliti = []
+        if apply_hooks(config_dir() / "settings.json", EVENTS, args, "Claude Code") != 0:
+            falliti.append("Claude Code settings")
+        if codex_hooks.is_file() or codex_hooks.is_symlink():
+            if apply_hooks(codex_hooks, CODEX_EVENTS, args, "Codex") != 0:
+                falliti.append("Codex hooks.json")
         launchagent_remove(args.dry_run)
-    else:
-        launchagent_install(args.interval, args.dry_run, args.yes, args.launchagent)
+        if falliti:
+            print("Uninstall incomplete, not changed: " + ", ".join(falliti) + ". The other parts were handled.",
+                  file=sys.stderr)
+            return 1
+        return 0
+    rc = apply_hooks(config_dir() / "settings.json", EVENTS, args, "Claude Code")
+    if rc != 0:
+        return rc
+    if args.codex:
+        if not codex_dir().is_dir():
+            print(f"Codex folder {codex_dir()} not found: Codex hook skipped (set CODEX_HOME if it lives elsewhere).")
+        else:
+            rc = apply_hooks(codex_hooks, CODEX_EVENTS, args, "Codex")
+            if rc != 0:
+                return rc
+            if not args.dry_run:
+                print("Codex runs a new hook only once it is trusted: open /hooks in Codex and trust this one.")
+    launchagent_install(args.interval, args.dry_run, args.yes, args.launchagent)
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
