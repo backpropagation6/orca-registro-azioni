@@ -619,10 +619,13 @@ def _codex_titoli(index: Path) -> dict[str, str]:
     return out
 
 
+_SHELL_ARGV = frozenset(("bash", "sh", "zsh", "dash", "ksh", "fish"))
+
+
 def _codex_comando(cmd) -> str:
     if isinstance(cmd, list):
-        if len(cmd) >= 3 and cmd[1] in ("-lc", "-c"):
-            return str(cmd[2])
+        if len(cmd) >= 3 and cmd[1] in ("-lc", "-c") and str(cmd[0]).rsplit("/", 1)[-1] in _SHELL_ARGV:
+            return str(cmd[2])  # only a shell takes a script after -c (`psql -c`, `python3 -c` do not)
         return shlex.join(map(str, cmd))  # quoted: an argument with `;` or a newline stays one word
     return str(cmd or "")
 
@@ -945,12 +948,12 @@ def _bersaglio_hook(r: dict, testo: str) -> str:
     written before that field, a line of a shell tool."""
     comando = r.get("comando") is True or (r.get("comando") is None and r["strumento"] in STRUMENTI_SHELL)
     if comando and not comando_intero() and not testo.startswith("<comando:") and testo != _bersaglio_mod.SEGNAPOSTO_ENV:
-        if _maschera_mod.MASK in testo and "\n" in testo:
-            # a mask may have eaten a `<<` or an opening quote: the lines after it would be read as
-            # commands (heredoc bodies, multi-line strings), so the whole command goes
+        if _maschera_mod.MASK in testo:
+            # the hook already masked the text, and a mask may have eaten any sign of the shell (a
+            # quote, `<<`, `$(`, a backtick): what follows could be read as commands, so the whole
+            # command goes
             return f"<comando: {len(testo)} car.>"
-        # the hook already masked the text: `<mascherato>` would be read as two redirections
-        return riassumi_comando(testo.replace(_maschera_mod.MASK, "MASCHERATO"))
+        return riassumi_comando(testo)
     return testo
 
 
