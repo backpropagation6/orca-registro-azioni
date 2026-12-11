@@ -176,6 +176,25 @@ caso("harmless header stays", 'curl -H "Content-Type: application/json" -H "Acce
      ["Content-Type: application/json", "Accept: */*"])
 caso("header variable stays", 'curl -H "X-Tok: $TOK" https://x.it', [], ['"X-Tok: $TOK"'])
 caso("header variable in single quotes", "curl -H 'X-Tok: $TOK' https://x.it", ["$TOK"])
+# targeted re-read (11 Dec 2026), N3: the header is read as one shell word
+for nome_h, t_h in [("clustered flag", f"curl -sH 'X-Tok: {MK}' https://x.it"),
+                    ("attached quoted", f"curl -H'X-Tok: {MK}' https://x.it"),
+                    ("attached unquoted", f"curl -HX-Tok:{MK} https://x.it"),
+                    ("quoted value only", f'curl -H X-Tok:"{MK}" https://x.it'),
+                    ("dotted name", f"curl -H 'X.Api.Key: {MK}' https://x.it"),
+                    ("leading spaces", f"curl -H '  X-Tok: {MK}' https://x.it"),
+                    ("value after the quote", f"curl -H 'X-Tok: '{MK} https://x.it"),
+                    ("value with a mask and more", f"curl -H 'X-Tok: <mascherato> {MK}' https://x.it"),
+                    ("two quoted segments", f"curl -H 'X-Tok: a'\"{MK}\" https://x.it")]:
+    caso(f"N3 header {nome_h}", t_h, [MK], ["https://x.it"])
+caso("N3 quoted part in the middle", f'curl -H X:"a {MK}"c d https://x.it', [MK], [" d https://x.it"])
+for nome_t, testo_t in [("many -H", "-H X:" * 40000), ("many quoted -H", "-H 'X: " * 30000),
+                        ("grep and many -H", "grep " + "-H X:" * 40000), ("attached -H", "-HX:" * 50000),
+                        ("clustered -H", "-sH 'X: " * 25000)]:
+    if not _entro(testo_t, 0.5)[0]:
+        _lenta(f"N3 headers, {nome_t}: too slow")
+caso("N3 grep -H keeps the pattern", "grep -H 'TODO: fix' src/*.py && grep -rH 'Note: y' .", [],
+     ["'TODO: fix'", "'Note: y'"])
 caso("literal apostrophe inside double quotes", 'x = "x --token \'" + y\nprint(x)', [], ["print(x)"])
 caso("quote followed by backtick", 'text (`-H "Auth: $T"`, `bash -c "x --token abc"`)', ["abc"], ['"Auth: $T"`'])
 caso("empty nested JSON and flag", f"bash -c '--token=\\\"\\\";{MK}\n\"password\": {MK}'", [MK])

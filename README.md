@@ -46,7 +46,7 @@ Before anything is written, the target (with whole commands, or a reduced one) a
 
 - tokens with known prefixes (GitHub, Anthropic, OpenAI-style `sk-`, AWS, Slack, Stripe and others, listed in `collector/lib/secret-patterns.grep`), JWTs, `Bearer` values and private key blocks;
 - values of flags and assignments with a sensitive name (`--token`, `--password`, `API_KEY=`, `"password": "..."`), `curl -u` and cookies, and credentials inside URLs;
-- the value of any header passed with `-H` or `--header` unless its name is in a short list of harmless ones (`Content-Type`, `Accept`, `User-Agent`, ..., `_HEADER_INNOCUI` in `maschera.py`); a value that is only a variable reference outside single quotes stays (`-H "X-Token: $T"`);
+- the value of any header passed with `-H` or `--header` unless its name is in a short list of harmless ones (`Content-Type`, `Accept`, `User-Agent`, ..., `_HEADER_INNOCUI` in `maschera.py`). The header is read as the shell reads one word, so `-sH 'X: v'`, `-H'X: v'`, `-HX:v`, `-H X:"v"` and a value attached after the closing quote are covered too, and the whole rest of the word is masked. The value stays only when it is empty, already `<mascherato>` (also after `Bearer`, `Basic`, `Token`), or only a variable reference outside single quotes (`-H "X-Token: $T"`). The rule does not apply in a command that starts with `grep`, `rg` or a similar search tool, where `-H` prints the file name and the next word is a pattern;
 - sensitive query-string parameters;
 - email addresses (the domain stays).
 

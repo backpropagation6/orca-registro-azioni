@@ -46,7 +46,7 @@ Prima di scrivere, il bersaglio (con i comandi interi o ridotti) e ogni URL pass
 
 - i token con prefissi noti (GitHub, Anthropic, `sk-` in stile OpenAI, AWS, Slack, Stripe e altri, elencati in `collector/lib/secret-patterns.grep`), i JWT, i valori `Bearer` e i blocchi di chiave privata;
 - i valori di flag e assegnazioni con un nome sensibile (`--token`, `--password`, `API_KEY=`, `"password": "..."`), `curl -u`, i cookie e le credenziali dentro un URL;
-- il valore di qualsiasi header passato con `-H` o `--header`, a meno che il nome sia in un breve elenco di header innocui (`Content-Type`, `Accept`, `User-Agent`, ..., `_HEADER_INNOCUI` in `maschera.py`); un valore che è solo un riferimento a una variabile fuori dagli apici singoli resta (`-H "X-Token: $T"`);
+- il valore di qualsiasi header passato con `-H` o `--header`, a meno che il nome sia in un breve elenco di header innocui (`Content-Type`, `Accept`, `User-Agent`, ..., `_HEADER_INNOCUI` in `maschera.py`). L'header si legge come la shell legge una parola, quindi valgono anche `-sH 'X: v'`, `-H'X: v'`, `-HX:v`, `-H X:"v"` e un valore attaccato dopo la virgoletta di chiusura, e viene mascherato tutto il resto della parola. Il valore resta solo se è vuoto, già `<mascherato>` (anche dopo `Bearer`, `Basic`, `Token`) o soltanto un riferimento a una variabile fuori dagli apici singoli (`-H "X-Token: $T"`). La regola non vale in un comando che comincia con `grep`, `rg` o uno strumento di ricerca simile, dove `-H` stampa il nome del file e la parola dopo è un pattern;
 - i parametri sensibili della query string;
 - gli indirizzi email (il dominio resta).
 
