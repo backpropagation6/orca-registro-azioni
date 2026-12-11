@@ -247,6 +247,8 @@ function cercaAperture(
   const like = likeEscape(k)
   // Con la colonna `host_inv` (registri scritti da un raccoglitore recente) i candidati vengono dall'indice
   // su host: l'host cercato e i suoi sottodomini sono un intervallo (`it.x`, poi da `it.x.` a `it.x/`).
+  // Le righe con `host_inv` NULL (scritte prima della migrazione o da un altro programma che non conosce
+  // la colonna) sono sempre candidate, così nessuna apertura sfugge; l'indice serve anche quelle.
   // È un sovrainsieme di quello che `confine` accetta, che resta il filtro finale. CROSS JOIN fissa
   // l'ordine: prima l'indice su host, poi l'azione per chiave. Senza la colonna: scansione per tempo.
   const inv = hostInverso(k)
@@ -261,7 +263,7 @@ function cercaAperture(
       ? db.prepare(
           `SELECT DISTINCT a.id, a.chiave, a.ts, a.agente, a.strumento, a.esito AS esito_azione, a.sessione, 1 AS m
            FROM azioni_url u CROSS JOIN azioni a ON a.chiave = u.chiave
-           WHERE (u.host_inv = ? OR (u.host_inv >= ? AND u.host_inv < ?)) AND ${cond}
+           WHERE (u.host_inv = ? OR (u.host_inv >= ? AND u.host_inv < ?) OR u.host_inv IS NULL) AND ${cond}
            ORDER BY a.ts DESC, a.id DESC LIMIT ?`
         )
       : db.prepare(
