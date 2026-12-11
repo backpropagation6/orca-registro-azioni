@@ -190,9 +190,20 @@ for nome_h, t_h in [("clustered flag", f"curl -sH 'X-Tok: {MK}' https://x.it"),
 caso("N3 quoted part in the middle", f'curl -H X:"a {MK}"c d https://x.it', [MK], [" d https://x.it"])
 for nome_t, testo_t in [("many -H", "-H X:" * 40000), ("many quoted -H", "-H 'X: " * 30000),
                         ("grep and many -H", "grep " + "-H X:" * 40000), ("attached -H", "-HX:" * 50000),
-                        ("clustered -H", "-sH 'X: " * 25000)]:
+                        ("clustered -H", "-sH 'X: " * 25000),
+                        # third re-read, finding 4: flags inside a word already read are skipped
+                        ("-H'", "-H'" * 33000), ('-H"', '-H"' * 33000), ("--header=", "--header=" * 11000),
+                        ("-H/", "-H/" * 33000), ("-HX\\", "-HX\\" * 25000), ("-H$'", "-H$'" * 25000)]:
     if not _entro(testo_t, 0.5)[0]:
         _lenta(f"N3 headers, {nome_t}: too slow")
+# third re-read (11 Dec 2026): escaped quotes, $'...', a never-closed quote, a grep far away,
+# a header value that looks like another rule's name
+caso("N3 escaped quotes in the value", f'curl -H "X-Tok: a \\"b\\" {MK}" https://x.it', [MK], ["https://x.it"])
+caso("N3 ANSI-C quoted header", f"curl -H$'X-Tok: {MK}' https://x.it", [MK], ["https://x.it"])
+caso("N3 quote never closed", f"curl -H 'X-Tok: {MK}", [MK])
+caso("N3 grep beyond the window", "grep -H foo f; " + "a" * 600 + f" curl -H X-Tok:{MK} https://x.it", [MK],
+     ["https://x.it"])
+caso("N3 value shaped like a flag", f"curl -H X-A:--token {MK} https://x.it", [MK], ["https://x.it"])
 caso("N3 grep -H keeps the pattern", "grep -H 'TODO: fix' src/*.py && grep -rH 'Note: y' .", [],
      ["'TODO: fix'", "'Note: y'"])
 caso("literal apostrophe inside double quotes", 'x = "x --token \'" + y\nprint(x)', [], ["print(x)"])

@@ -14,6 +14,7 @@ What it masks (replaced with `<mascherato>` or `<email>`):
   - the value of a header passed with `-H`/`--header` (also `-sH`, `-HX:v`, `--header=`) whose name
     is not in `_HEADER_INNOCUI`, read as the shell reads the word, up to its end (a lone variable
     reference outside single quotes stays; not under `grep`/`rg`, where `-H` takes no header);
+    this rule runs once the others no longer change the text;
   - sensitive query-string parameters (`?token=...&sig=...&X-Goog-Signature=...`, also with
     a percent-encoded name);
   - email addresses (the domain stays: `<email>@example.it`), also in `Name <email>`.
@@ -82,8 +83,10 @@ Further declared limits:
 Linear time: names are searched on their own, the end of the outer string is computed once
 per string, the end of a word once per position (`_Parole`); a value left as is (variable,
 already masked) is recognised with binary searches (`_Indice`), without rereading the word:
-with many names in a long word each name costs little [own measurement: 4,235 families at
-100,000 characters, the slowest 145 ms, N=1]; bounded quantifiers on names and a cap of
+with many names in a long word each name costs little, and a header flag that falls inside a
+word already read is not read again [own measurement, 11 Dec 2026: the 320 families of the T2
+grid in `tests/maschera_cases.py` plus 10 header families, each repeated to 100,000
+characters, N=1 per family, the slowest 179 ms]; bounded quantifiers on names and a cap of
 `MAX_INGRESSO` characters (beyond it the text is cut before masking, dropping the half token
 left at the end), because the hook has a 50 ms budget.
 
@@ -191,23 +194,22 @@ LIMITE_SERIE = 4096
 # A header passed with `-H` or `--header` (curl, wget, http clients): the value is masked unless the
 # header name is in `_HEADER_INNOCUI`, whatever the name says (`X-Tok`, `X-Session` and any custom
 # name). The header is read as the shell reads one word: `-H 'X: v'`, `-H X:"v"`, `-HX:v`,
-# `-sH 'X: v'`, `--header=X:v`, also a value attached after the closing quote (`'X: 'v`), up to
-# the first unquoted space, newline or backtick (an attached `;cmd` is masked too). The value
-# stays only when it is empty, exactly
-# `<mascherato>` (or `Bearer <mascherato>`, `Basic <mascherato>`, `Token <mascherato>`), or a lone
-# variable reference outside single quotes (`-H "X-Tok: $T"`). Not under `grep`, `rg` and the like,
-# where `-H` means "print the file name" and the next word is a pattern.
+# `-sH 'X: v'`, `--header=X:v`, `-H$'X: v'`, also a value attached after the closing quote
+# (`'X: 'v`), up to the first unquoted space, newline or backtick (an attached `;cmd` is masked
+# too); a quote never closed runs to the end of the line. The value stays only when it is empty,
+# exactly `<mascherato>` (or `Bearer <mascherato>`, `Basic <mascherato>`, `Token <mascherato>`), or
+# a lone variable reference outside single quotes (`-H "X-Tok: $T"`). Not under `grep`, `rg` and
+# the like, where `-H` means "print the file name" and the next word is a pattern. The rule runs
+# only once the other rules no longer change the text (`_giro`): its mask covers whole words and
+# would otherwise hide a name (`token=`, `--password`) that another rule still looks for.
 _HEADER_INNOCUI = frozenset((
     "accept", "accept-charset", "accept-encoding", "accept-language", "anthropic-beta", "anthropic-version",
     "cache-control", "connection", "content-encoding", "content-length", "content-type", "dnt", "host",
     "if-match", "if-modified-since", "if-none-match", "notion-version", "origin", "pragma", "prefer",
     "range", "referer", "upgrade-insecure-requests", "user-agent", "x-github-api-version", "x-requested-with",
 ))
-_HEADER_FLAG_RE = re.compile(r"""(?<![\w-])(?:-H|-[A-Za-z]{1,8}H(?=[ \t"'])|--header(?=[ \t=]))(?:[ \t]{1,5}|=)?""")
+_HEADER_FLAG_RE = re.compile(r"""(?<![\w-])(?:-H|-[A-Za-z]{1,8}H(?=[ \t"'$])|--header(?=[ \t=]))(?:[ \t]{1,5}|=)?""")
 _HEADER_NOME_RE = re.compile(r"[ \t]{0,5}([A-Za-z0-9][A-Za-z0-9._-]{0,60})[ \t]{0,5}:[ \t]{0,5}")
-_HEADER_RE = re.compile(
-    r"""((?<![\w-])(?:-H|--header)(?:[ \t]{1,5}|=)(?P<q>["'])?(?P<nome>[A-Za-z0-9][A-Za-z0-9_-]{0,60})[ \t]{0,5}:[ \t]{0,5})"""
-    r"""(?P<valore>(?(q)(?:(?!(?P=q))[^\n]){1,4000}|[^\s"']{1,4000}))""")
 _HEADER_SOLO_NOME_RE = re.compile(r"[ \t]{0,5}([A-Za-z0-9][A-Za-z0-9._-]{0,60})")
 _DUE_PUNTI_RE = re.compile(r"[ \t]{0,5}:[ \t]{0,5}")
 _SOLO_VARIABILE = re.compile(r"\$(?:\{[^}\s]{1,200}\}|[A-Za-z_][A-Za-z0-9_]{0,100})")
@@ -217,13 +219,14 @@ _PRIMA_PAROLA_RE = re.compile(r"[ \t]*(?:[A-Za-z_][A-Za-z0-9_]{0,60}=[^\s]{0,200
 _GREP_RE = re.compile(r"(?<![\w-])(?:[efzu]?grep|rg|ag|ack)(?![\w-])")
 _FINE_PAROLA = frozenset(" \t\n`")  # a shell operator attached to the value is masked with it
 _LIMITE_HEADER = 4000
+_FINESTRA_GREP = 500
 
 
 def _parola_shell(s: str, i: int) -> tuple[str, list[int], list[str], int]:
     """The shell word that starts at `i`, at most `_LIMITE_HEADER` characters: its text without
-    quotes, for each character its index in `s` and what it sat in (`'+` or `"+` inside quotes,
-    `\\` when escaped, empty otherwise), and the index where the word ends. A quote that is not
-    closed on the same line ends the word."""
+    quotes, for each character its index in `s` and what it sat in (`'+` or `"+` inside a quote
+    closed later, `'` or `"` inside one never closed on the line, `\\` when escaped, empty
+    otherwise), and the index where the word ends. `$'…'` counts as a single-quoted segment."""
     testo, pos, dentro = [], [], []
     n, fine = len(s), min(len(s), i + _LIMITE_HEADER)
     while i < fine:
@@ -234,19 +237,19 @@ def _parola_shell(s: str, i: int) -> tuple[str, list[int], list[str], int]:
             continue
         if c in _FINE_PAROLA:
             break
-        if c in "'\"":
-            j, primo = i + 1, len(testo)
-            while j < fine and s[j] != c and s[j] != "\n":
-                if c == '"' and s[j] == "\\" and j + 1 < fine and s[j + 1] in '"\\$`':
+        ansi = c == "$" and i + 1 < fine and s[i + 1] in "'\""
+        if c in "'\"" or ansi:
+            q = s[i + 1] if ansi else c
+            j, primo = i + (2 if ansi else 1), len(testo)
+            while j < fine and s[j] != q and s[j] != "\n":
+                if s[j] == "\\" and j + 1 < fine and (ansi or (q == '"' and s[j + 1] in '"\\$`')):
                     j += 1
                 testo.append(s[j]); pos.append(j)
                 j += 1
-            if not (j < n and s[j] == c):
-                # never closed on this line: the word ends before the quote (the first reading,
-                # `_HEADER_RE`, covers `-H "X: v` up to the end of the line)
-                del testo[primo:], pos[primo:]
-                break
-            dentro.extend([c + "+"] * (len(testo) - primo))
+            chiusa = j < n and s[j] == q
+            dentro.extend([("'" if ansi else q) + ("+" if chiusa else "")] * (len(testo) - primo))
+            if not chiusa:
+                return "".join(testo), pos, dentro, j  # never closed: the value runs to the end of the line
             i = j + 1
             continue
         if c == "\\" and i + 1 < fine and s[i + 1] != "\n":
@@ -259,34 +262,27 @@ def _parola_shell(s: str, i: int) -> tuple[str, list[int], list[str], int]:
 
 
 def _sotto_grep(s: str, i: int) -> bool:
-    """True when the command that holds position `i` starts with a grep-like program."""
-    a = max(s.rfind(c, max(0, i - 500), i) for c in ";&|\n(`")
+    """True when the command that holds position `i` starts with a grep-like program. Only the
+    last `_FINESTRA_GREP` characters are searched for the start of the command: when it is not
+    there, the command is taken as not a grep (the header is masked)."""
+    inizio = max(0, i - _FINESTRA_GREP)
+    a = max(s.rfind(c, inizio, i) for c in ";&|\n(`")
+    if a < 0 and inizio > 0:
+        return False
     m = _PRIMA_PAROLA_RE.match(s, a + 1, i)  # assignments before the program are skipped
     return m is not None and m.group(1).rsplit("/", 1)[-1] in _GREP_SIMILI
 
 
-def _header_sub(m: re.Match, con_grep: bool) -> str:
-    """First reading, before the other rules: `-H`/`--header`, a space or `=`, the value up to the
-    quote that opened it or the first space."""
-    v = m.group("valore")
-    if (m.group("nome").lower() in _HEADER_INNOCUI or MASK in v
-            or (m.group("q") != "'" and _SOLO_VARIABILE.fullmatch(v.strip()))
-            or (con_grep and _sotto_grep(m.string, m.start()))):
-        return m.group(0)
-    return m.group(1) + MASK
-
-
 def _maschera_header(s: str) -> str:
-    """Second reading, once the other rules are at their fixed point (see `_giro`): every form,
-    the value up to the end of the shell word."""
     if "-H" not in s and "--header" not in s and not re.search(r"-[A-Za-z]{1,8}H", s):
         return s
-    out, ultimo = [], 0
+    out, ultimo, letto = [], 0, 0
     con_grep = _GREP_RE.search(s) is not None
     for m in _HEADER_FLAG_RE.finditer(s):
-        if m.start() < ultimo:
-            continue
+        if m.start() < letto:
+            continue  # inside a word already read: not a flag of its own
         testo, pos, dentro, fine = _parola_shell(s, m.end())
+        letto = max(fine, m.end())
         n = _HEADER_NOME_RE.match(testo)
         k = n.end() if n else 0
         if not n and _HEADER_SOLO_NOME_RE.fullmatch(testo):
@@ -295,8 +291,8 @@ def _maschera_header(s: str) -> str:
             if d:
                 n = _HEADER_SOLO_NOME_RE.fullmatch(testo)
                 testo, pos, dentro, fine = _parola_shell(s, d.end())
-                k = 0
-        if not n or not pos or n.group(1).lower() in _HEADER_INNOCUI:
+                letto, k = max(fine, d.end()), 0
+        if not n or not pos or k >= len(pos) or n.group(1).lower() in _HEADER_INNOCUI:
             continue
         valore = testo[k:]
         if (not valore.strip() or _VALORE_GIA_COPERTO.fullmatch(valore.strip())
@@ -1038,8 +1034,6 @@ def _un_giro(s: str) -> str:
     s = _URL_USERINFO_RE.sub(lambda m: m.group(1) + MASK + "@", s)
     s = _BEARER_RE.sub(lambda m: m.group(1) + MASK, s)
     s = _COOKIE_RE.sub(lambda m: m.group(1) + MASK, s)
-    con_grep = _GREP_RE.search(s) is not None
-    s = _HEADER_RE.sub(lambda m: _header_sub(m, con_grep), s)
     # structures are a kind of `_sostituisci`: nothing is removed first, so the curl word and every
     # trigger inside a masked list still count
     specie = [(_CERCA_STRUTTURA, None, "struttura"), (_FLAG_PRE_RE, _FLAG_RE, "flag")]
