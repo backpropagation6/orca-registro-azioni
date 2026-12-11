@@ -195,7 +195,7 @@ class ComandoRidottoTest(unittest.TestCase):
         A = B.ALTRO
         for cmd, atteso in [
             ("git push origin main", f"git push {A}"),
-            ("curl -u alice:" + VALORE + " https://x.it/a | jq .k > out.json 2>&1", f"curl {A} | jq {A}"),
+            ("curl -u alice:" + VALORE + " https://x.it/a | jq .k > out.json 2>&1", f"curl {A} | jq {A}"),  # gitleaks:allow (fake credential)
             ("cd /repo && npm install && npm test", f"cd {A} && npm install && npm test"),
             ("API_KEY=" + VALORE + " python3 script.py --token " + VALORE, f"python3 {A}"),
             ("sudo -u root env FOO=1 timeout 5 /usr/bin/git status", f"sudo env timeout git status {A}"),
