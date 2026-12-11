@@ -205,7 +205,7 @@ def scenari_review(tmp: Path) -> None:
         json.dumps(user(sid, "2026-11-27T09:24:01Z", [{"type": "tool_result", "tool_use_id": "toolu_NEG", "is_error": True,
                    "content": "Permission to use Bash has been denied."}], "r10", extra={"toolDenialKind": "permission-rule"})),
         json.dumps(assistant(sid, "2026-11-27T09:25:00Z", [{"type": "tool_use", "id": "toolu_SEGR", "name": "Bash",
-                   "input": {"command": f"MY_KEY={CHIAVE} curl -u alice:{PWD_CURL} https://x.example/api && "
+                   "input": {"command": f"MY_KEY={CHIAVE} curl -u alice:{PWD_CURL} https://x.example/api && "  # gitleaks:allow (fake credential)
                                         f"cat > .env <<EOF\nAPP_X={RIGA_ENV}\nEOF"}}], "r11")),
     ]
     trascr = proj / f"{sid}.jsonl"

@@ -93,12 +93,12 @@ caso("value with spaces", 'API_KEY="' + SEGRETO + ' second word"', [SEGRETO, "se
 caso("nested json", '{\\"password\\":\\"' + SEGRETO + '\\"}', [SEGRETO])
 caso("double cookie", "Cookie: sid=abc123; auth=" + SEGRETO, [SEGRETO, "abc123"])
 caso("curl -b", "curl -b 'session=" + SEGRETO + "' https://x.it", [SEGRETO], ["https://x.it"])
-caso("curl -u", "curl -u alice:" + SEGRETO + " https://x.it", [SEGRETO], ["https://x.it"])
+caso("curl -u", "curl -u alice:" + SEGRETO + " https://x.it", [SEGRETO], ["https://x.it"])  # gitleaks:allow (fake credential)
 
 # R2 of the Codex review (9 Dec 2026): a quoted value with spaces is masked up to the closing
 # quote (or to end of line if the quote never closes), not up to the first space.
 P1, P2 = "before" + "FAKE", "second" + "FAKE"
-caso("R2 flag single quotes", f"curl --password '{P1} {P2}' https://x.it", [P1, P2], ["https://x.it"])
+caso("R2 flag single quotes", f"curl --password '{P1} {P2}' https://x.it", [P1, P2], ["https://x.it"])  # gitleaks:allow (fake credential)
 caso("R2 flag double quotes", f'tool --password "{P1} {P2}" --verbose', [P1, P2], ["--verbose"])
 caso("R2 flag form =", f"tool --password='{P1} {P2}' after", [P1, P2], ["after"])
 caso("R2 apostrophe inside double quotes", f"tool --secret \"{P1} l'{P2}\" after", [P1, P2], ["after"])
@@ -559,7 +559,7 @@ for unita in ('"password": [', '"token": {"a": "', '"secret":[{"x":"y"}],',
 # Codex review of 11 Dec 2026, findings 1-3.
 UN = "Unique" + "Secret123"
 # 1: curl credentials with the value attached to the flag, and the --opt=value form
-caso("C1 curl -u attached", "curl -ualice:" + UN + " https://example.com", [UN, "alice"], ["https://example.com"])
+caso("C1 curl -u attached", "curl -ualice:" + UN + " https://example.com", [UN, "alice"], ["https://example.com"])  # gitleaks:allow (fake credential)
 caso("C1 curl --user=", "curl --user=alice:" + UN + " https://example.com", [UN, "alice"], ["https://example.com"])
 caso("C1 curl --user space", "curl --user alice:" + UN + " https://example.com", [UN], ["https://example.com"])
 caso("C1 curl -b attached", "curl -bSESSION=" + UN + " https://example.com", [UN], ["https://example.com"])
