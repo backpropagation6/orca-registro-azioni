@@ -16,6 +16,9 @@ if not os.environ.get("REGISTRO_TEST_HOME"):
     os.environ["REGISTRO_AZIONI_HOOK_DIR"] = os.path.join(ROOT, "hook-state")
     os.environ["REGISTRO_AZIONI_DB"] = os.path.join(ROOT, "state", "azioni.db")
     os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(ROOT, "claude-config")
+    # The older tests check what the mask does to whole commands: they run with the whole command
+    # stored. The reduced form (the default) has its own tests, which drop this variable.
+    os.environ["REGISTRO_AZIONI_COMANDO_INTERO"] = "1"
     for k in list(os.environ):
         if k.startswith("ORCA_"):
             del os.environ[k]

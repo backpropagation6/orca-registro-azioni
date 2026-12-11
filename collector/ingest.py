@@ -28,6 +28,7 @@ import json
 import os
 import stat
 import re
+import shlex
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -55,6 +56,9 @@ host_inverso = _bersaglio_mod.host_inverso
 testo_di = _bersaglio_mod.testo_di
 riassumi_input = _bersaglio_mod.riassumi_input
 riduci_comando_env = _bersaglio_mod.riduci_comando_env
+comando_da_salvare = _bersaglio_mod.comando_da_salvare
+riassumi_comando = _bersaglio_mod.riassumi_comando
+comando_intero = _bersaglio_mod.comando_intero
 bersaglio_e_url = _bersaglio_mod.bersaglio_e_url
 
 _spec_d = importlib.util.spec_from_file_location("destinazione", Path(__file__).resolve().parent / "lib" / "destinazione.py")
@@ -625,11 +629,14 @@ def _codex_titoli(index: Path) -> dict[str, str]:
     return out
 
 
+_SHELL_ARGV = frozenset(("bash", "sh", "zsh", "dash", "ksh", "fish"))
+
+
 def _codex_comando(cmd) -> str:
     if isinstance(cmd, list):
-        if len(cmd) >= 3 and cmd[1] in ("-lc", "-c"):
-            return str(cmd[2])
-        return " ".join(map(str, cmd))
+        if len(cmd) >= 3 and cmd[1] in ("-lc", "-c") and str(cmd[0]).rsplit("/", 1)[-1] in _SHELL_ARGV:
+            return str(cmd[2])  # only a shell takes a script after -c (`psql -c`, `python3 -c` do not)
+        return shlex.join(map(str, cmd))  # quoted: an argument with `;` or a newline stays one word
     return str(cmd or "")
 
 
@@ -733,9 +740,10 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
             exit_code = None
             if ity == "CommandExecution":
                 strumento = "shell"
-                bers = _codex_comando(it.get("command"))
-                bers = riduci_comando_env(bers)
-                passi = [(u, None) for u in trova_url(bers)]
+                grezzo = _codex_comando(it.get("command"))
+                testo_fonte = riduci_comando_env(grezzo)  # URLs and provenance: the whole command
+                bers = comando_da_salvare(grezzo)          # stored: reduced unless COMANDO_INTERO
+                passi = [(u, None) for u in trova_url(testo_fonte)]
                 exit_code = it.get("exit_code")
                 uscita = str(it.get("aggregated_output") or "")
                 esito = _esito_codex(it.get("status"), exit_code)
@@ -743,6 +751,7 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
             elif ity == "McpToolCall":
                 strumento = f"mcp:{it.get('server')}.{it.get('tool')}"
                 bers, passi = bersaglio_e_url(str(it.get("tool")), it.get("arguments") or {})
+                testo_fonte = bers
                 esito = _esito_codex(it.get("status"))
                 uscita = testo_di((it.get("result") or {}).get("content")) if isinstance(it.get("result"), dict) else ""
                 cartella = sess["cartella"]
@@ -750,6 +759,7 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
                 strumento = str(ity or "?")
                 ridotto = {k: v for k, v in it.items() if k not in ("aggregated_output", "result", "output", "id")}
                 bers, passi = bersaglio_e_url(strumento, ridotto)
+                testo_fonte = bers
                 esito = "ok" if it.get("status") in ("completed", None) else _esito_codex(it.get("status"))
                 uscita = testo_di(it.get("result") or it.get("output"))
                 cartella = sess["cartella"]
@@ -758,7 +768,7 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
             a["esito"] = esito
             a["exit_code"] = intero_sqlite(exit_code)
             azioni.append(a)
-            fonte.aggiungi(ts, "azione-precedente", a["chiave"], f"{strumento} {a['_bers_m'][:200]}", bers)
+            fonte.aggiungi(ts, "azione-precedente", a["chiave"], f"{strumento} {a['_bers_m'][:200]}", testo_fonte)
             fonte.aggiungi(ts, "risultato-strumento", a["chiave"], f"risultato di {strumento} {a['_bers_m'][:200]}",
                            uscita)
             continue
@@ -771,7 +781,7 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
             cmds = _comandi_da_script(script)
             if cmds:
                 ridotti = [riduci_comando_env(c) for c in cmds]
-                bers = " ; ".join(ridotti)
+                bers = " ; ".join(comando_da_salvare(c) for c in cmds)
                 strumento = "exec_command"
             else:
                 ridotti = [riduci_comando_env(script)]
@@ -817,7 +827,11 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
             bers, passi = bersaglio_e_url(nome, args)
             legacy[cid] = _nuova_azione("codex", f"codex:{cid}", sid_corr, ts, agente, af, sess["cartella"],
                                         str(p.get("name") or pt), bers, passi, path, fonte.n())
-            fonte.aggiungi(ts, "azione-precedente", f"codex:{cid}", f"{nome} {legacy[cid]['_bers_m'][:200]}", bers)
+            # provenance reads the whole command, like the CommandExecution and exec branches
+            testo_fonte = (riduci_comando_env(args["command"]) if isinstance(args, dict)
+                           and isinstance(args.get("command"), str) else bers)
+            fonte.aggiungi(ts, "azione-precedente", f"codex:{cid}", f"{nome} {legacy[cid]['_bers_m'][:200]}",
+                           testo_fonte)
         elif t == "response_item" and pt == "function_call_output":
             cid = p.get("call_id")
             out = p.get("output")
@@ -932,6 +946,27 @@ def salva(con: sqlite3.Connection, azioni: list[dict], sess: dict, runtime: str,
 
 # --------------------------------------------------------------------------- hook
 
+# tools whose hook target is a shell command, for lines written before the `comando` field
+STRUMENTI_SHELL = frozenset(("Bash", "shell", "exec_command", "local_shell", "container.exec"))
+
+
+def _bersaglio_hook(r: dict, testo: str) -> str:
+    """Target of a hook line. A shell command the hook wrote whole (it ran with
+    REGISTRO_AZIONI_COMANDO_INTERO=1) is reduced here as well, unless ingest runs with the
+    variable too: the database follows the setting of ingest, not the one of the hook. A
+    command is a line with `comando: true` (any tool whose input has `command`) or, in lines
+    written before that field, a line of a shell tool."""
+    comando = r.get("comando") is True or (r.get("comando") is None and r["strumento"] in STRUMENTI_SHELL)
+    if comando and not comando_intero() and not testo.startswith("<comando:") and testo != _bersaglio_mod.SEGNAPOSTO_ENV:
+        if _maschera_mod.MASK in testo:
+            # the hook already masked the text, and a mask may have eaten any sign of the shell (a
+            # quote, `<<`, `$(`, a backtick): what follows could be read as commands, so the whole
+            # command goes
+            return f"<comando: {len(testo)} car.>"
+        return riassumi_comando(testo)
+    return testo
+
+
 def _azione_hook(r, path: Path) -> dict | None:
     """A hook line already read -> action in the shape `salva` expects, or None if it is not an action."""
     if not isinstance(r, dict) or not isinstance(r.get("strumento"), str):
@@ -943,7 +978,8 @@ def _azione_hook(r, path: Path) -> dict | None:
     a = {"chiave": f"{rt}:{tuid}", "runtime": rt, "sessione": _testo(r.get("sessione")) or "?",
          "ts": _ts_hook(r.get("ts")), "agente": _testo(r.get("agente")),
          "agente_fonte": _testo(r.get("agente_fonte")), "cartella": _testo(r.get("cartella")),
-         "strumento": r["strumento"], "bersaglio": tronca(maschera(_testo(r.get("bersaglio")) or "")), "url": None,
+         "strumento": r["strumento"],
+         "bersaglio": tronca(maschera(_bersaglio_hook(r, _testo(r.get("bersaglio")) or ""))), "url": None,
          "esito": _testo(r.get("esito")) or "senza-esito", "exit_code": intero_sqlite(r.get("exit_code")),
          "prov_tipo": None, "prov_rif": None, "prov_ts": None, "prov_descr": None,
          "fonte_file": f"hook:{path}", "orca": json.dumps(r["orca"], sort_keys=True)

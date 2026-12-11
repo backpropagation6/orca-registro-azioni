@@ -198,3 +198,130 @@ class HostInversoTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ComandoRidottoTest(unittest.TestCase):
+    """Default: a shell command is stored as program names and operators (lib/bersaglio.py)."""
+
+    def setUp(self):
+        import os
+        vecchio = os.environ.pop(B.ENV_COMANDO_INTERO, None)
+        if vecchio is not None:
+            self.addCleanup(os.environ.__setitem__, B.ENV_COMANDO_INTERO, vecchio)
+
+    def test_cases(self):
+        A = B.ALTRO
+        for cmd, atteso in [
+            ("git push origin main", f"git push {A}"),
+            ("curl -u alice:" + VALORE + " https://x.it/a | jq .k > out.json 2>&1", f"curl {A} | jq {A}"),  # gitleaks:allow (fake credential)
+            ("cd /repo && npm install && npm test", f"cd {A} && npm install && npm test"),
+            ("API_KEY=" + VALORE + " python3 script.py --token " + VALORE, f"python3 {A}"),
+            ("sudo -u root env FOO=1 timeout 5 /usr/bin/git status", f"sudo env timeout git status {A}"),
+            ('echo "a; ' + VALORE + '" ; ls -la', f"echo {A} ; ls {A}"),
+            ("cat > notes.txt <<EOF\n" + VALORE + "\nrm -rf /\nEOF\necho done", f"cat {A} ; echo {A}"),
+            ("echo '" + VALORE, "<comando: " + str(len("echo '" + VALORE)) + " car.>"),
+            ("ls\n\nls", "ls ; ls"),
+            ("$EDITOR " + VALORE, A),
+            ("ls 2>/dev/null >&2 | wc -l", f"ls {A} | wc {A}"),
+            ("printf x > .env", B.SEGNAPOSTO_ENV),
+        ]:
+            self.assertEqual(B.comando_da_salvare(cmd), atteso, cmd)
+            self.assertNotIn(VALORE, B.comando_da_salvare(cmd), cmd)
+
+    def test_final_review_cases(self):
+        """Final review (11 Dec 2026), findings 1, 4 and 6: groups, continuations, words shaped
+        like a token, heredoc bodies with an apostrophe, very long commands."""
+        A = B.ALTRO
+        H = "Zq9" + "x" * 29  # shaped like a token the mask does not know
+        h = H.lower()
+        for cmd, atteso in [
+            (f"KEYS=({h})", A),
+            (f"export T=$({h})", f"export {A}"),
+            (f"arr+=({h})", f"arr {A}"),
+            (f"(({h}))", A),
+            (f"tee >({h})", f"tee {A}"),
+            (f"x=$($({h}))", A),
+            (f"mycli login \\\n  --user bob \\\n  {h}", f"mycli {A}"),
+            ("docker run \\\n  -e K=v \\\n  img", f"docker run {A}"),
+            (f"sudo {H}", f"sudo {A}"),
+            (f"x=1 {H}", A),
+            (f"git {h}", f"git {A}"),
+            ("(cd /repo && make build)", f"( cd {A} && make build )"),
+            ("ls;(cd a && ls)", f"ls ; ( cd {A} && ls )"),
+            ("diff <(ls a) <(ls b)", f"diff {A}"),
+            ("cat > nota.md <<'EOF'\nL'agente scrive " + h + "\nEOF\nls -la", f"cat {A} ; ls {A}"),
+            ("cat <<-FINE\n\t" + h + "\n\tFINE\ngit status", f"cat {A} ; git status"),
+            ('cat <<<"' + h + '" && ls', f"cat {A} && ls"),
+            ("cat <<EOF\n" + h + "\nnever closed", f"cat {A}"),
+        ]:
+            self.assertEqual(B.comando_da_salvare(cmd), atteso, repr(cmd))
+            self.assertNotIn(h, B.comando_da_salvare(cmd).lower(), repr(cmd))
+        lungo = "echo " + "a" * B._LUNGHEZZA_MAX
+        self.assertEqual(B.comando_da_salvare(lungo), f"<comando: {len(lungo)} car.>")
+
+    def test_targeted_reread_cases(self):
+        """Targeted re-read (11 Dec 2026), N5: reserved words, arithmetic with `<<`, a comment
+        with an apostrophe and options before the subcommand keep the command readable."""
+        A = B.ALTRO
+        h = "zq9" + "x" * 29
+        for cmd, atteso in [
+            (f"if [ -f {h} ]; then git push origin main; fi", f"if {A} ; then git push {A} ; fi"),
+            (f"for f in {h}; do python3 $f; done", f"for {A} ; do python3 {A} ; done"),
+            ("echo $((1<<3))\ngit push", f"echo {A} ; git push"),
+            (f"echo $(( a << {h} ))\nls", f"echo {A} ; ls"),
+            (f"ls # it's {h}", "ls"),
+            (f"git -C /{h} status", f"git {A}"),
+            (f"case $1 in start) systemctl start {h};; esac", f"case {A} ) systemctl start {A} ; esac"),
+        ]:
+            self.assertEqual(B.comando_da_salvare(cmd), atteso, repr(cmd))
+            self.assertNotIn(h, B.comando_da_salvare(cmd), repr(cmd))
+
+    def test_third_round_cases(self):
+        """Targeted re-read (11 Dec 2026), third round: an option before the subcommand hides the
+        rest, a `<<` of an unknown form stores only the length, comments are dropped only outside
+        quotes, arithmetic is not blanked on a line with a quote, `case` patterns are hidden."""
+        A = B.ALTRO
+        s = "segretissimo"
+        for cmd, atteso in [
+            (f"vercel --token {s} deploy", f"vercel {A}"),
+            (f"docker --password {s} login", f"docker {A}"),
+            (f"npm --otp {s} publish", f"npm {A}"),
+            (f"echo 'x\n# ' \"y\nz ' w\n{s}\n# \"\nls # it's", f"echo {A} ; ls"),
+            (f"echo '((' ; cat <<EOF ; echo '))'\n{s}\nEOF", f"echo {A}"),
+            (f"case $x in a) :;; {s}) :;; esac", f"case {A} ) {A} ; {A} ) {A} ; esac"),
+            (f"case $x in\n a|{s}) echo;;\n *) ls;;\nesac\ngit push", f"case {A} ) echo ; {A} ) ls ; esac ; git push"),
+        ]:
+            self.assertEqual(B.comando_da_salvare(cmd), atteso, repr(cmd))
+        for cmd in [f"cat <<EO\"F\"\n{s}\nEOF\nls", f"cat <<E\\OF\n{s}\nEOF\nls", f"cat <<END!\n{s}\nEND!\nls",
+                    f"cat <<$'EOF'\n{s}\nEOF\nls", f'echo "a<<{s}"; ls',
+                    # fourth re-read, B2: a quoted delimiter that goes on is not a delimiter bash uses
+                    f"cat <<'EO'F > f\nEO\n{s} rotate\nEOF", f'cat <<"EOF"x\n{s}\nEOFx']:
+            self.assertEqual(B.comando_da_salvare(cmd), f"<comando: {len(cmd)} car.>", repr(cmd))
+
+    def test_hostile_commands_stay_fast(self):
+        import time
+        env_nome = "." + "env"
+        for cmd in ["(" * 1_000_000, '"' + "a" * 1_000_000, "a" * 200_000 + env_nome, "dd " * 70_000 + env_nome,
+                    "cat <<EOF\n" + "x y\n" * 130_000 + "EOF\nls",
+                    "".join(f"cat <<E{i}\n" for i in range(4_000)) + "x\n" * 4_000]:
+            migliore = min(self._tempo(time, cmd) for _ in range(3))
+            self.assertLess(migliore, 1.0, repr(cmd[:12]))
+
+    @staticmethod
+    def _tempo(time, cmd):
+        t = time.perf_counter()
+        B.bersaglio_e_url("Bash", {"command": cmd})
+        return time.perf_counter() - t
+
+    def test_urls_still_come_from_the_whole_command(self):
+        target, urls = B.bersaglio_e_url("Bash", {"command": "curl -s https://api.example.com/x?q=1 | jq ."})
+        self.assertEqual(target, f"curl {B.ALTRO} | jq {B.ALTRO}")
+        self.assertEqual([u for u, _ in urls], ["https://api.example.com/x?q=1"])
+
+    def test_whole_command_on_request(self):
+        import os
+        os.environ[B.ENV_COMANDO_INTERO] = "1"
+        try:
+            self.assertEqual(B.comando_da_salvare("git push origin main"), "git push origin main")
+        finally:
+            del os.environ[B.ENV_COMANDO_INTERO]
+

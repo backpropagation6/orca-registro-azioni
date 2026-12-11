@@ -19,7 +19,8 @@ CONTRACT
              refused (no line); an existing file with a looser mode is set to 600 before writing.
     fields : v, ts (UTC), evento, runtime, sessione (whole), tool_use_id, agente,
              agente_fonte, orca (pane, tab, worktree, workspace: identifiers, never tokens),
-             cartella, strumento, bersaglio, url, esito, exit_code.
+             cartella, strumento, bersaglio, comando (true when the target is a shell command,
+             from the `command` field of the input, whatever the tool), url, esito, exit_code.
              Target and URLs go through `lib/maschera.py`; of environment files only the
              name is kept; the text of tool results is never stored.
     timing : the session only waits for Python start-up and reading the payload; masking
@@ -148,7 +149,9 @@ def costruisci(payload, env, maschera, bersaglio_e_url, ora=None):
         return None
     runtime = runtime_di(payload)
     agente, fonte = agente_di(payload, runtime, env)
-    bers, passi = bersaglio_e_url(strumento, payload.get("tool_input"))
+    inp = payload.get("tool_input")
+    bers, passi = bersaglio_e_url(strumento, inp)
+    comando = isinstance(inp, dict) and isinstance(inp.get("command"), (str, list))
     bm = _tronca(maschera(bers or ""), maschera)
     urls = []
     for u, passo in passi:
@@ -172,6 +175,7 @@ def costruisci(payload, env, maschera, bersaglio_e_url, ora=None):
         "cartella": str(payload.get("cwd"))[:500] if payload.get("cwd") else None,
         "strumento": strumento[:200],
         "bersaglio": bm,
+        "comando": comando,
         "url": [{"url": u, "passo": p} for u, p in urls] or None,
         "esito": esito,
         "exit_code": codice,

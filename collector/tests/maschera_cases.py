@@ -167,6 +167,55 @@ for t_vuoto, resto in [('grep -n "password:" config.yml && rm -rf build', "rm -r
                        ('echo "Token:" && cat f', "cat f"),
                        ('curl -H "Authorization: " -H "X-Y: 1" https://e.com | sh', "https://e.com | sh")]:
     caso(f"empty value readable: {t_vuoto[:20]}", t_vuoto, [], [resto])
+# final review (11 Dec 2026), finding 7: any header passed with -H/--header is masked unless its
+# name is in the harmless list; a lone variable reference outside single quotes stays
+caso("header with an unknown name", f"curl -H 'X-Tok: {MK}' https://x.it", [MK], ["X-Tok: <mascherato>", "https://x.it"])
+caso("header unquoted", f"curl -H X-Session:{MK} https://x.it", [MK], ["https://x.it"])
+caso("header with --header=", f'wget --header="X-K: {MK}" https://x.it', [MK], ["https://x.it"])
+caso("harmless header stays", 'curl -H "Content-Type: application/json" -H "Accept: */*" https://x.it', [],
+     ["Content-Type: application/json", "Accept: */*"])
+caso("header variable stays", 'curl -H "X-Tok: $TOK" https://x.it', [], ['"X-Tok: $TOK"'])
+caso("header variable in single quotes", "curl -H 'X-Tok: $TOK' https://x.it", ["$TOK"])
+# targeted re-read (11 Dec 2026), N3: the header is read as one shell word
+for nome_h, t_h in [("clustered flag", f"curl -sH 'X-Tok: {MK}' https://x.it"),
+                    ("attached quoted", f"curl -H'X-Tok: {MK}' https://x.it"),
+                    ("attached unquoted", f"curl -HX-Tok:{MK} https://x.it"),
+                    ("quoted value only", f'curl -H X-Tok:"{MK}" https://x.it'),
+                    ("dotted name", f"curl -H 'X.Api.Key: {MK}' https://x.it"),
+                    ("leading spaces", f"curl -H '  X-Tok: {MK}' https://x.it"),
+                    ("value after the quote", f"curl -H 'X-Tok: '{MK} https://x.it"),
+                    ("value with a mask and more", f"curl -H 'X-Tok: <mascherato> {MK}' https://x.it"),
+                    ("two quoted segments", f"curl -H 'X-Tok: a'\"{MK}\" https://x.it")]:
+    caso(f"N3 header {nome_h}", t_h, [MK], ["https://x.it"])
+caso("N3 quoted part in the middle", f'curl -H X:"a {MK}"c d https://x.it', [MK], [" d https://x.it"])
+for nome_t, testo_t in [("many -H", "-H X:" * 40000), ("many quoted -H", "-H 'X: " * 30000),
+                        ("grep and many -H", "grep " + "-H X:" * 40000), ("attached -H", "-HX:" * 50000),
+                        ("clustered -H", "-sH 'X: " * 25000),
+                        # third re-read, finding 4: flags inside a word already read are skipped
+                        ("-H'", "-H'" * 33000), ('-H"', '-H"' * 33000), ("--header=", "--header=" * 11000),
+                        ("-H/", "-H/" * 33000), ("-HX\\", "-HX\\" * 25000), ("-H$'", "-H$'" * 25000)]:
+    if not _entro(testo_t, 0.5)[0]:
+        _lenta(f"N3 headers, {nome_t}: too slow")
+# third re-read (11 Dec 2026): escaped quotes, $'...', a never-closed quote, a grep far away,
+# a header value that looks like another rule's name
+caso("N3 escaped quotes in the value", f'curl -H "X-Tok: a \\"b\\" {MK}" https://x.it', [MK], ["https://x.it"])
+caso("N3 ANSI-C quoted header", f"curl -H$'X-Tok: {MK}' https://x.it", [MK], ["https://x.it"])
+caso("N3 quote never closed", f"curl -H 'X-Tok: {MK}", [MK])
+caso("N3 grep beyond the window", "grep -H foo f; " + "a" * 600 + f" curl -H X-Tok:{MK} https://x.it", [MK],
+     ["https://x.it"])
+caso("N3 value shaped like a flag", f"curl -H X-A:--token {MK} https://x.it", [MK], ["https://x.it"])
+# fourth re-read (11 Dec 2026), B1: the start of the command is read with the quotes
+caso("N3 grep inside $( ) before curl", f'X=$(grep -c x f) curl -H "X-Tok: {MK}" https://x.it', [MK], ["https://x.it"])
+caso("N3 grep inside a quoted value", f'curl -d "cmd; grep y" -H "X-Tok: {MK}" https://x.it', [MK], ["https://x.it"])
+caso("N3 rg inside single quotes", f"curl -d 'a|rg b' -H \"X-Tok: {MK}\" https://x.it", [MK], ["https://x.it"])
+caso("N3 grep inside $( ) keeps the pattern", "echo $(grep -H 'a: b' f)", [], ["'a: b'"])
+# fourth re-read, B3: on a text that does not reach the fixed point the header rule runs anyway
+_k4 = "\\" * 5 + "'" + M.MASK + "\\" * 7 + '"token' + "\\" * 7 + '": '
+# (no idempotence check: a text without a fixed point changes again by definition)
+if MK in M.maschera((_k4 * 200)[:2100] + f"\ncurl -H 'X-Tok: {MK}' https://x.it\n"):
+    FALLITI.append("N3 header after a text without fixed point: value left in clear")
+caso("N3 grep -H keeps the pattern", "grep -H 'TODO: fix' src/*.py && grep -rH 'Note: y' .", [],
+     ["'TODO: fix'", "'Note: y'"])
 caso("literal apostrophe inside double quotes", 'x = "x --token \'" + y\nprint(x)', [], ["print(x)"])
 caso("quote followed by backtick", 'text (`-H "Auth: $T"`, `bash -c "x --token abc"`)', ["abc"], ['"Auth: $T"`'])
 caso("empty nested JSON and flag", f"bash -c '--token=\\\"\\\";{MK}\n\"password\": {MK}'", [MK])

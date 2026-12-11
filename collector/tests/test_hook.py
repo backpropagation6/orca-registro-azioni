@@ -82,6 +82,21 @@ class HookTest(unittest.TestCase):
         self.assertTrue(r["url"][0]["url"].startswith("https://api.github.com/user"))
         self.assertEqual((d / f"azioni-{r['ts'][:7]}.jsonl").stat().st_mode & 0o777, 0o600)
 
+    def test_reduced_command_by_default(self):
+        d = self.tmp / "state"
+        env = env_base(d)
+        env.pop("REGISTRO_AZIONI_COMANDO_INTERO", None)
+        segreto = "Parola" + "Senza" + "Prefisso" + "77"
+        p = run_hook(payload("toolu_R1", inp={
+            "command": f"DB_PASS={segreto} psql -c 'select 1' && curl -d {segreto} https://api.example.com/v1?k=1"}),
+            env)
+        self.assertEqual((p.returncode, p.stdout), (0, ""))
+        r = lines(d)[0]
+        self.assertEqual(r["bersaglio"], "psql \u2026 && curl \u2026")
+        self.assertIs(r["comando"], True)  # ingest reduces a line with this field again (N2)
+        self.assertNotIn(segreto, "".join(f.read_text() for f in d.glob("azioni-*.jsonl")))
+        self.assertTrue(r["url"][0]["url"].startswith("https://api.example.com/v1"))
+
     def test_never_fails_never_prints(self):
         d2 = self.tmp / "state2"
         for text in ("not json", "[]", json.dumps({"session_id": "x"}), ""):

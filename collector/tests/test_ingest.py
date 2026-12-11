@@ -538,6 +538,94 @@ def scenari_settima(tmp: Path) -> None:
         check(k in chiavi, f"P1/P4: hook line missing from the database ({k[-2:]})")
 
 
+def scenari_finale(tmp: Path) -> None:
+    """Final review (11 Dec 2026), finding 5: in the previous Codex format (function_call) the
+    provenance of a later URL is the whole command of an earlier action, also when the stored
+    target is the reduced one (the default)."""
+    d = tmp / "finale"
+    url = "https://dl.example.org/pkg-finale.tgz"
+    cdir = d / "codex/sessions/2026/12/11"
+    jl(cdir / "rollout-legacy.jsonl", [
+        {"timestamp": "2026-12-11T10:00:00Z", "type": "session_meta",
+         "payload": {"id": "cccc-codex-legacy", "cwd": "/repo", "originator": "codex_cli_rs"}},
+        {"timestamp": "2026-12-11T10:00:01Z", "type": "response_item", "payload": {
+            "type": "function_call", "call_id": "call_PRIMA", "name": "shell",
+            "arguments": json.dumps({"command": ["bash", "-lc", "echo scarico da " + url + " > nota.txt"]})}},
+        {"timestamp": "2026-12-11T10:00:05Z", "type": "response_item", "payload": {
+            "type": "function_call", "call_id": "call_DOPO", "name": "shell",
+            "arguments": json.dumps({"command": ["bash", "-lc", "curl -sO " + url]})}},
+    ])
+    db = d / "stato/azioni.db"
+    env = {k: v for k, v in os.environ.items() if k != "REGISTRO_AZIONI_COMANDO_INTERO"}
+    p = subprocess.run([sys.executable, str(SCRIPT), "--db", str(db), "--claude-dir", str(d / "claude"),
+                        "--codex-dir", str(d / "codex"), "--codex-index", str(d / "index.jsonl"),
+                        "--orca-db", str(d / "orca.db"), "--hook-dir", str(d / "hook")],
+                       capture_output=True, text=True, env=env)
+    check(p.returncode == 0, f"finding 5: ingest exit {p.returncode}: {p.stderr[-300:]}")
+    righe = {r["chiave"]: r for r in aperto(db, url)} if db.exists() else {}
+    dopo = righe.get("codex:call_DOPO")
+    check(dopo is not None and dopo["prov_tipo"] == "azione-precedente" and dopo["prov_rif"] == "codex:call_PRIMA",
+          f"finding 5: provenance of the later URL: {dopo and (dopo['prov_tipo'], dopo['prov_rif'])}")
+    if db.exists():
+        con = sqlite3.connect(db)
+        bers = dict(con.execute("SELECT chiave, bersaglio FROM azioni"))
+        con.close()
+        check(bers.get("codex:call_DOPO") == "curl \u2026", f"finding 5: target not reduced: {bers.get('codex:call_DOPO')}")
+
+def scenari_hook_intero(tmp: Path) -> None:
+    """Targeted re-read (11 Dec 2026), N2: a hook line written while the hook ran with
+    REGISTRO_AZIONI_COMANDO_INTERO=1 holds the whole command; ingest without the variable stores
+    it reduced, ingest with the variable keeps it whole (masked)."""
+    d = tmp / "hook-intero"
+    hook = d / "hook"
+    hook.mkdir(parents=True)
+    segreto = "Qp7" + "w" * 25
+    r = {"v": 1, "ts": "2026-12-11T12:00:00.000Z", "runtime": "claude", "sessione": "sN2", "tool_use_id": "hN2",
+         "strumento": "Bash", "bersaglio": "deploy-tool --project acme " + segreto + " && git push origin main",
+         "url": None, "esito": "ok"}
+    letto = dict(r, tool_use_id="hN2r", strumento="Read", bersaglio="/repo/README.md")
+    # third round: any tool whose input has `command` (the hook writes `comando: true`), and a
+    # command already masked by the hook (fifth re-read) is stored as its length only
+    altro = dict(r, tool_use_id="hN2p", strumento="PowerShell", comando=True)
+    mascherato = dict(r, tool_use_id="hN2m", bersaglio="DB_PASS=<mascherato> psql -c x", comando=True)
+    # fourth re-read, B5: the hook mask covered `<<EOF`, the body lines must not come out
+    corpo = dict(r, tool_use_id="hN2c", bersaglio="mysql --password=<mascherato>\n" + segreto + " rotate\nEOF",
+                 comando=True)
+    # fifth re-read: the mask covered `$(` on a single line
+    sost = dict(r, tool_use_id="hN2s", bersaglio="TOKEN=<mascherato> a; " + segreto + " rotate) curl x", comando=True)
+    righe = [r, letto, altro, mascherato, corpo, sost]
+    (hook / "azioni-2026-12.jsonl").write_text("".join(json.dumps(x) + "\n" for x in righe), encoding="utf-8")
+    for intero, atteso in ((False, "deploy-tool \u2026 && git push \u2026"), (True, None)):
+        db = d / ("intero" if intero else "ridotto") / "azioni.db"
+        env = {k: v for k, v in os.environ.items() if k != "REGISTRO_AZIONI_COMANDO_INTERO"}
+        if intero:
+            env["REGISTRO_AZIONI_COMANDO_INTERO"] = "1"
+        p = subprocess.run([sys.executable, str(SCRIPT), "--db", str(db), "--claude-dir", str(d / "claude"),
+                            "--codex-dir", str(d / "codex"), "--codex-index", str(d / "index.jsonl"),
+                            "--orca-db", str(d / "orca.db"), "--hook-dir", str(hook)],
+                           capture_output=True, text=True, env=env)
+        check(p.returncode == 0, f"N2: ingest exit {p.returncode}: {p.stderr[-300:]}")
+        if not db.exists():
+            continue
+        con = sqlite3.connect(db)
+        bers = dict(con.execute("SELECT chiave, bersaglio FROM azioni"))
+        con.close()
+        for k in ("claude:hN2", "claude:hN2p"):
+            b = bers.get(k) or ""
+            if intero:
+                check("git push origin main" in b, f"N2: whole command not kept with the variable ({k}): {b!r}")
+            else:
+                check(b == atteso and segreto not in b, f"N2: hook command not reduced ({k}): {b!r}")
+        if not intero:
+            check(bers.get("claude:hN2m") == "<comando: %d car.>" % len(mascherato["bersaglio"]),
+                  f"N2: masked command: {bers.get('claude:hN2m')!r}")
+            check(bers.get("claude:hN2c") == "<comando: %d car.>" % len(corpo["bersaglio"]),
+                  f"N2: masked multi-line command: {bers.get('claude:hN2c')!r}")
+            check(bers.get("claude:hN2s") == "<comando: %d car.>" % len(sost["bersaglio"]),
+                  f"N2: masked command with a substitution: {bers.get('claude:hN2s')!r}")
+        check(bers.get("claude:hN2r") == "/repo/README.md", f"N2: Read target changed: {bers.get('claude:hN2r')!r}")
+
+
 class IngestTest(unittest.TestCase):
     def setUp(self):
         FALLITI.clear()
@@ -691,6 +779,26 @@ class IngestTest(unittest.TestCase):
         os.chmod(anc, 0o1777)
         p = run(anc / "sub" / "a.db")
         self.assertEqual(p.returncode, 0, p.stderr)
+
+    def test_final_review(self):
+        scenari_finale(self.tmp)
+        self.done()
+
+    def test_codex_argv_keeps_word_boundaries(self):
+        """Fourth re-read, B4: a Codex command given as argv is joined with shell quoting, so an
+        argument holding `;` or a newline stays one word and its text is not shown."""
+        s = "Qp7" + "w" * 9
+        for argv in (["git", "commit", "-m", "wip; " + s + " rotated"], ["git", "commit", "-m", "titolo\n" + s + " due"]):
+            self.assertEqual(R.riassumi_comando(R._codex_comando(argv)), "git commit \u2026")
+        self.assertEqual(R._codex_comando(["/bin/zsh", "-lc", "pwd"]), "pwd")
+        # fifth re-read: `-c` is a script only for a shell
+        for argv, atteso in ((["psql", "-c", "select 1; " + s], "psql \u2026"),
+                             (["python3", "-c", "import os\n" + s + "()"], "python3 \u2026")):
+            self.assertEqual(R.riassumi_comando(R._codex_comando(argv)), atteso)
+
+    def test_hook_whole_command_reduced(self):
+        scenari_hook_intero(self.tmp)
+        self.done()
 
     def test_review_scenarios(self):
         scenari_review(self.tmp)
