@@ -125,4 +125,4 @@ Third round:
 
 `collector/tests/differenziale_bersaglio.py` compares the command reduction with the copy before the second round (`afde854^` on `privacy/comandi-ridotti`; `main` has no reduction): 0 secrets shown that the copy hid, on seeds 1 to 10 with 60,000 random commands each [own measurement, 11 Dec 2026].
 
-Results on the scratch branch with every pull request merged: `python3 -m unittest discover -s collector/tests` 78 tests passing; `orca plugin test .` 33 passing, 0 failing; `orca plugin check .` exit 0; `tsc --noEmit` 0 errors (9 on `main` before the type fix); `gitleaks dir . --redact` no leaks found.
+Results on the scratch branch with every pull request merged, after the third round: `python3 -m unittest discover -s collector/tests` 79 tests passing; `orca plugin test .` 33 passing, 0 failing; `orca plugin check .` exit 0; `tsc --noEmit` 0 errors (9 on `main` before the type fix); `gitleaks dir . --redact` no leaks found.
