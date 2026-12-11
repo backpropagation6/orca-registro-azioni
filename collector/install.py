@@ -17,7 +17,7 @@ What it does
     atomic (temporary file, fsync, rename). If the file changed after it was read, it is read
     again and our entry is merged into the fresh content; if it keeps changing, the install
     aborts without writing. RESIDUAL RACE: the lock only coordinates installers. A program that
-    writes settings.json in the few microseconds between the last comparison and the rename is
+    writes settings.json in the instant between the last comparison and the rename is
     overwritten (the backup keeps the earlier content). Close Claude Code before installing.
   * `settings.json.registro-azioni-state` records, per install, whether a "hooks" key and our
     event keys existed before; --uninstall gives them back and removes the record.
@@ -311,7 +311,7 @@ def write_settings(path: Path, snapshot, transform, installing: bool = False, ev
     the meantime the round is repeated, three times at most, then SettingsError.
 
     Residual race, by design: the lock only coordinates programs that use it. A program that writes
-    `settings.json` in the instant between the last comparison and the rename (a few microseconds) is
+    `settings.json` in the instant between the last comparison and the rename is
     overwritten, and the backup holds the earlier content. Close Claude Code before installing.
     With `installing`, the original shape of the settings (was there a "hooks" key, which of our
     event keys) is recorded for this install cycle, for `--uninstall` to give back.
