@@ -566,6 +566,41 @@ def scenari_finale(tmp: Path) -> None:
         con.close()
         check(bers.get("codex:call_DOPO") == "curl \u2026", f"finding 5: target not reduced: {bers.get('codex:call_DOPO')}")
 
+def scenari_hook_intero(tmp: Path) -> None:
+    """Targeted re-read (11 Dec 2026), N2: a hook line written while the hook ran with
+    REGISTRO_AZIONI_COMANDO_INTERO=1 holds the whole command; ingest without the variable stores
+    it reduced, ingest with the variable keeps it whole (masked)."""
+    d = tmp / "hook-intero"
+    hook = d / "hook"
+    hook.mkdir(parents=True)
+    segreto = "Qp7" + "w" * 25
+    r = {"v": 1, "ts": "2026-12-11T12:00:00.000Z", "runtime": "claude", "sessione": "sN2", "tool_use_id": "hN2",
+         "strumento": "Bash", "bersaglio": "deploy-tool --project acme " + segreto + " && git push origin main",
+         "url": None, "esito": "ok"}
+    letto = dict(r, tool_use_id="hN2r", strumento="Read", bersaglio="/repo/README.md")
+    (hook / "azioni-2026-12.jsonl").write_text(json.dumps(r) + "\n" + json.dumps(letto) + "\n", encoding="utf-8")
+    for intero, atteso in ((False, "deploy-tool \u2026 && git push \u2026"), (True, None)):
+        db = d / ("intero" if intero else "ridotto") / "azioni.db"
+        env = {k: v for k, v in os.environ.items() if k != "REGISTRO_AZIONI_COMANDO_INTERO"}
+        if intero:
+            env["REGISTRO_AZIONI_COMANDO_INTERO"] = "1"
+        p = subprocess.run([sys.executable, str(SCRIPT), "--db", str(db), "--claude-dir", str(d / "claude"),
+                            "--codex-dir", str(d / "codex"), "--codex-index", str(d / "index.jsonl"),
+                            "--orca-db", str(d / "orca.db"), "--hook-dir", str(hook)],
+                           capture_output=True, text=True, env=env)
+        check(p.returncode == 0, f"N2: ingest exit {p.returncode}: {p.stderr[-300:]}")
+        if not db.exists():
+            continue
+        con = sqlite3.connect(db)
+        bers = dict(con.execute("SELECT chiave, bersaglio FROM azioni"))
+        con.close()
+        b = bers.get("claude:hN2") or ""
+        if intero:
+            check("git push origin main" in b, f"N2: whole command not kept with the variable: {b!r}")
+        else:
+            check(b == atteso and segreto not in b, f"N2: hook command not reduced: {b!r}")
+        check(bers.get("claude:hN2r") == "/repo/README.md", f"N2: Read target changed: {bers.get('claude:hN2r')!r}")
+
 
 class IngestTest(unittest.TestCase):
     def setUp(self):
@@ -723,6 +758,10 @@ class IngestTest(unittest.TestCase):
 
     def test_final_review(self):
         scenari_finale(self.tmp)
+        self.done()
+
+    def test_hook_whole_command_reduced(self):
+        scenari_hook_intero(self.tmp)
         self.done()
 
     def test_review_scenarios(self):

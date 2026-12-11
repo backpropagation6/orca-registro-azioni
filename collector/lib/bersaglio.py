@@ -178,11 +178,40 @@ def comando_intero() -> bool:
     return os.environ.get(ENV_COMANDO_INTERO) == "1"
 
 
-# a command longer than this, once heredoc bodies are dropped, is stored as its length only:
-# the parser costs about 10 microseconds per character on hostile input
+# a command longer than this, once heredoc bodies are dropped, is stored as its length only: the
+# parse stays far below the 5 second timeout of the hook (test_bersaglio.py, hostile commands)
 _LUNGHEZZA_MAX = 20_000
 # `<<WORD`, `<<-WORD`, `<<'WORD'`, `<<"WORD"`, `<<\WORD`; not the here-string `<<<`
-_HEREDOC_RE = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]{1,80})'|"([^"\n]{1,80})"|\\?([A-Za-z0-9_.-]{1,80}))""")
+# (the bare word must end the redirection: `$((1<<3))` and `"a<<b"` are not heredocs)
+_HEREDOC_RE = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]{1,80})'|"([^"\n]{1,80})"|\\?([A-Za-z0-9_.-]{1,80})(?=[\s;&|<>]|$))""")
+
+
+def _senza_aritmetica(riga: str) -> str:
+    """`riga` with each `(( … ))` blanked, so that `<<` inside arithmetic is not read as a
+    heredoc. One left-to-right pass with str.find: linear also on `((((…`."""
+    if "<<" not in riga or "((" not in riga:
+        return riga
+    pezzi, i = [], 0
+    while True:
+        a = riga.find("((", i)
+        if a < 0:
+            break
+        b = riga.find("))", a + 2)
+        if b < 0:
+            break
+        pezzi.append(riga[i:a])
+        pezzi.append(" " * (b + 2 - a))
+        i = b + 2
+    pezzi.append(riga[i:])
+    return "".join(pezzi)
+
+# reserved words: shown, and the next word is again a command (`if x; then git push; fi`), except
+# after `for`, `select`, `case` and `in`, where the next words are names and values
+_RISERVATE_COMANDO = frozenset(("if", "then", "else", "elif", "do", "while", "until", "!", "{", "fi", "done", "esac", "}"))
+_RISERVATE_NOMI = frozenset(("for", "select", "case", "in"))
+# options of a tool with a subcommand that take a value (`git -C /repo status`)
+_OPZIONI_CON_VALORE = frozenset(("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--context", "-n",
+                                 "--kubeconfig", "--project", "--profile", "--region", "--prefix", "--cwd", "-R"))
 _PEZZI_OPERATORE = re.compile(r"\(\(|&&|\|\||;;|\|&|[;&|()\n]")
 
 
@@ -196,17 +225,30 @@ def _senza_corpi_heredoc(cmd: str) -> str:
     (a terminator never found drops everything after the heredoc line)."""
     out: list[str] = []
     attesi: list[tuple[bool, str]] = []
+    k = 0                    # next terminator expected in `attesi` (an index: popping the front is quadratic)
     for riga in cmd.split("\n"):
-        if attesi:
-            dash, fine = attesi[0]
+        if k < len(attesi):
+            dash, fine = attesi[k]
             r = riga.rstrip("\r")
             if (r.lstrip("\t") if dash else r) == fine:
-                attesi.pop(0)
+                k += 1
             continue
         out.append(riga)
+        senza_aritmetica = _senza_aritmetica(riga)  # `(( a << b ))`
         attesi = [(m.group(1) == "-", m.group(2) or m.group(3) or m.group(4))
-                  for m in _HEREDOC_RE.finditer(riga)]
+                  for m in _HEREDOC_RE.finditer(senza_aritmetica)]
+        k = 0
     return "\n".join(out)
+
+
+def _parole(testo: str) -> list[str] | None:
+    lex = shlex.shlex(testo, posix=True, punctuation_chars=";&|()\n")
+    lex.whitespace = " \t\r"
+    lex.commenters = ""
+    try:
+        return list(lex)
+    except ValueError:
+        return None
 
 
 def riassumi_comando(cmd: str) -> str:
@@ -220,12 +262,11 @@ def riassumi_comando(cmd: str) -> str:
     testo = re.sub(r"\\\r?\n", " ", _senza_corpi_heredoc(cmd))
     if len(testo) > _LUNGHEZZA_MAX:
         return f"<comando: {len(cmd)} car.>"
-    lex = shlex.shlex(testo, posix=True, punctuation_chars=";&|()\n")
-    lex.whitespace = " \t\r"
-    lex.commenters = ""
-    try:
-        parole = list(lex)
-    except ValueError:
+    parole = _parole(testo)
+    if parole is None:
+        # a comment with an apostrophe (`ls # it's`) does not parse: try again without comments
+        parole = _parole(re.sub(r"(?:^|(?<=[\s;&|]))#[^\n]*", "", testo))
+    if parole is None:
         return f"<comando: {len(cmd)} car.>"
     out: list[str] = []
     seg: list[str] = []      # what is shown of the current command
@@ -277,6 +318,10 @@ def riassumi_comando(cmd: str) -> str:
         if salta:
             salta = False
             continue
+        if stato == "inizio" and w in _RISERVATE_COMANDO | _RISERVATE_NOMI:
+            seg.append(w)
+            stato = "argomenti" if w in _RISERVATE_NOMI else "inizio"
+            continue
         if stato in ("inizio", "dopo_involucro"):
             if _ASSEGNAZIONE.match(w) or (stato == "dopo_involucro" and (w.startswith("-") or _DURATA.fullmatch(w))):
                 nascosto = True
@@ -291,6 +336,10 @@ def riassumi_comando(cmd: str) -> str:
             prog = nome
             stato = "dopo_involucro" if nome in _INVOLUCRI else (
                 "sottocomando" if nome in _CON_SOTTOCOMANDO else "argomenti")
+            continue
+        if stato == "sottocomando" and w.startswith("-"):
+            nascosto = True                    # an option before the subcommand: hidden, the subcommand still comes
+            salta = w in _OPZIONI_CON_VALORE
             continue
         if stato == "sottocomando" and _PAROLA_SOTTOCOMANDO.fullmatch(w) and not _sembra_token(w):
             seg.append(w)

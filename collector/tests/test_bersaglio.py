@@ -241,11 +241,29 @@ class ComandoRidottoTest(unittest.TestCase):
         lungo = "echo " + "a" * B._LUNGHEZZA_MAX
         self.assertEqual(B.comando_da_salvare(lungo), f"<comando: {len(lungo)} car.>")
 
+    def test_targeted_reread_cases(self):
+        """Targeted re-read (11 Dec 2026), N5: reserved words, arithmetic with `<<`, a comment
+        with an apostrophe and options before the subcommand keep the command readable."""
+        A = B.ALTRO
+        h = "zq9" + "x" * 29
+        for cmd, atteso in [
+            (f"if [ -f {h} ]; then git push origin main; fi", f"if {A} ; then git push {A} ; fi"),
+            (f"for f in {h}; do python3 $f; done", f"for {A} ; do python3 {A} ; done"),
+            ("echo $((1<<3))\ngit push", f"echo {A} ; git push"),
+            (f"echo $(( a << {h} ))\nls", f"echo {A} ; ls"),
+            (f"ls # it's {h}", "ls"),
+            (f"git -C /{h} status", f"git status {A}"),
+            (f"case $1 in start) systemctl start {h};; esac", f"case {A} ) systemctl start {A} ; esac"),
+        ]:
+            self.assertEqual(B.comando_da_salvare(cmd), atteso, repr(cmd))
+            self.assertNotIn(h, B.comando_da_salvare(cmd), repr(cmd))
+
     def test_hostile_commands_stay_fast(self):
         import time
         env_nome = "." + "env"
         for cmd in ["(" * 1_000_000, '"' + "a" * 1_000_000, "a" * 200_000 + env_nome, "dd " * 70_000 + env_nome,
-                    "cat <<EOF\n" + "x y\n" * 130_000 + "EOF\nls"]:
+                    "cat <<EOF\n" + "x y\n" * 130_000 + "EOF\nls",
+                    "".join(f"cat <<E{i}\n" for i in range(4_000)) + "x\n" * 4_000]:
             migliore = min(self._tempo(time, cmd) for _ in range(3))
             self.assertLess(migliore, 1.0, repr(cmd[:12]))
 
