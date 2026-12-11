@@ -237,7 +237,7 @@ test('chi ha aperto: cerca e mostra la provenienza', async () => {
   assert.match(riga?.text ?? '', /codex · tui · 09:00:00 · da messaggio-utente/)
   assert.match(JSON.stringify(view.tree()), /da messaggio-utente: apri x\.it \(08:59:00\)/)
   assert.match(JSON.stringify(view.tree()), /1 azione ha aperto questo URL/)
-  assert.doesNotMatch(JSON.stringify(view.tree()), /ce ne sono altre/)
+  assert.ok(!/ce ne sono altre/.test(JSON.stringify(view.tree())))
   await view.unmount()
 })
 
@@ -310,7 +310,7 @@ test('pannello in inglese con Orca in inglese: testi, lingua mandata al worker, 
   assert.match(albero, /1 problem/)
   assert.match(albero, /of 3 actions · 2 agents/)
   assert.match(albero, /Updated at/)
-  assert.doesNotMatch(albero, /Registro azioni|Problemi|Aggiornato/)
+  assert.ok(!/Registro azioni|Problemi|Aggiornato/.test(albero))
   await view.press({ testId: 'v-__tutte__' })
   assert.deepEqual(chiavi(view, 't'), ['t3', 't2', 't1'])
   await view.press({ label: 'Close 09:00' })

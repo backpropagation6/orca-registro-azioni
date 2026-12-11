@@ -392,7 +392,7 @@ async function conDb<T>(
   } catch (e) {
     const errore = e instanceof ErroreRegistro ? e.message : testi(lingua).letturaFallita(msg(e))
     orca.log(errore)
-    return { ok: false, errore }
+    return { ok: false as const, errore }
   } finally {
     try {
       db?.close()
@@ -418,7 +418,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const esito = filtro(input?.esito)
     const soloProblemi = input?.soloProblemi
     if (agente === null || esito === null || (soloProblemi !== undefined && typeof soloProblemi !== 'boolean')) {
-      return { ok: false, errore: testi(lingua).filtroNonValido }
+      return { ok: false as const, errore: testi(lingua).filtroNonValido }
     }
     return conDb(orca, lingua, (db, prefissi) => ({
       ...timeline(db, { agente, esito, soloProblemi: soloProblemi === true }),
@@ -430,7 +430,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const lingua = linguaDi(input)
     const id = input?.id
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0) {
-      return { ok: false, errore: testi(lingua).azioneNonValida }
+      return { ok: false as const, errore: testi(lingua).azioneNonValida }
     }
     return conDb(orca, lingua, (db) => {
       const a = azione(db, id)
@@ -444,7 +444,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const lingua = linguaDi(input)
     const url = input?.url
     if (typeof url !== 'string' || url.length > MAX_URL) {
-      return { ok: false, errore: testi(lingua).urlNonValido }
+      return { ok: false as const, errore: testi(lingua).urlNonValido }
     }
     return conDb(orca, lingua, (db, prefissi) => ({ ok: true as const, ...chiHaAperto(db, url), prefissi }))
   })
