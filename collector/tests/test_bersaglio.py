@@ -179,5 +179,22 @@ class EnvWriteTest(unittest.TestCase):
         self.assertEqual((target, urls), ("curl https://example.com/a > out.html", [("https://example.com/a", None)]))
 
 
+class HostInversoTest(unittest.TestCase):
+    """host_inverso feeds the indexed host search of the panel; it must match hostInverso in src/worker.ts."""
+
+    def test_cases(self):
+        for url, atteso in [
+            ("https://a.example.com/p?q=1", "com.example.a"),
+            ("http://example.com", "com.example"),
+            ("example.com/", "com.example"),
+            ("  HTTPS://Example.com#x  ", "com.Example"),
+            ("https://example.com:8080/x", "com:8080.example"),  # port stays on its label, as in the query
+            ("https://<mascherato>@example.com/x", "com.<mascherato>@example"),
+            ("file:///etc/hosts", ""),
+            ("", ""),
+        ]:
+            self.assertEqual(B.host_inverso(url), atteso, url)
+
+
 if __name__ == "__main__":
     unittest.main()

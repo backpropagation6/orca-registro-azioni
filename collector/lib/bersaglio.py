@@ -40,6 +40,16 @@ def chiave_url(u: str) -> str:
     return re.sub(r"^[A-Za-z][A-Za-z0-9+.-]{0,20}://", "", (u or "").strip()).rstrip("/")
 
 
+def host_inverso(u: str):
+    """Host of `chiave_url(u)` with its labels reversed (`https://a.x.it/p` -> `it.x.a`); "" if none.
+
+    Stored in `azioni_url.host_inv` and indexed: the panel finds the URLs of a host and of its
+    subdomains with one range on the index (`it.x` and everything from `it.x.` to `it.x/`).
+    Must match `hostInverso` in `src/worker.ts`."""
+    h = re.split(r"[/?#]", chiave_url(u), maxsplit=1)[0]
+    return ".".join(reversed(h.split("."))) if h else ""
+
+
 def testo_di(contenuto) -> str:
     """Flat text of a message or result content (string, list of blocks)."""
     if contenuto is None:

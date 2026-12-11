@@ -10,6 +10,8 @@ export interface FinteOpzioni {
   extraUrl?: number
   /** Azioni più recenti di tutte il cui URL combacia con LIKE ma non con la regola (example.it.altro.example): per provare la paginazione. */
   extraFalsi?: number
+  /** Aggiunge la colonna `host_inv` con il suo indice, come il raccoglitore recente; le chiavi elencate restano a NULL (righe scritte da un altro programma). */
+  hostInv?: { nulle?: string[] }
 }
 
 /** Crea la cartella e il file; restituisce il percorso assoluto del database finto. */
@@ -59,6 +61,16 @@ export async function creaDbFinto(opzioni: FinteOpzioni = {}): Promise<string> {
     u.run(`f${i}`, url, null, null, null, null, 'ok')
   }
   db.prepare('INSERT INTO sessioni (sessione, runtime, titolo) VALUES (?,?,?)').run('s1', 'claude', 'Sessione di prova')
+  if (opzioni.hostInv) {
+    db.exec('ALTER TABLE azioni_url ADD COLUMN host_inv TEXT; CREATE INDEX azioni_url_host ON azioni_url(host_inv);')
+    const nulle = new Set(opzioni.hostInv.nulle ?? [])
+    const agg = db.prepare('UPDATE azioni_url SET host_inv = ? WHERE chiave = ? AND url = ?')
+    for (const r of db.prepare('SELECT chiave, url FROM azioni_url').all() as { chiave: string; url: string }[]) {
+      if (nulle.has(r.chiave)) continue
+      const host = r.url.replace(/^[A-Za-z][A-Za-z0-9+.-]{0,20}:\/\//, '').split(/[/?#]/, 1)[0]
+      agg.run(host.split('.').reverse().join('.'), r.chiave, r.url)
+    }
+  }
   db.close()
   return file
 }

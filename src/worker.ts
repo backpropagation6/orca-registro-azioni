@@ -113,6 +113,15 @@ export function chiaveUrl(u: string): string {
     .replace(/\/+$/, '')
 }
 
+/**
+ * Host di `chiaveUrl(u)` con le etichette in ordine inverso (`https://a.x.it/p` -> `it.x.a`); '' se manca.
+ * Deve coincidere con `host_inverso` in `collector/lib/bersaglio.py`, che lo salva in `azioni_url.host_inv`.
+ */
+export function hostInverso(u: string): string {
+  const h = chiaveUrl(u).split(/[/?#]/, 1)[0]
+  return h ? h.split('.').reverse().join('.') : ''
+}
+
 function likeEscape(s: string): string {
   return '%' + s.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_') + '%'
 }
@@ -214,6 +223,21 @@ export function chiHaAperto(
   url: string,
   limiti: { finestra: number; finestreMax: number } = LIMITI_RICERCA
 ): { righe: RigaApertura[]; troncato: boolean; parziale: boolean } {
+  // Un host frequente (github.com) ha molti candidati nell'indice, da ordinare per tempo a ogni finestra;
+  // la scansione per tempo invece trova le sue 50 aperture più recenti in poche righe. Si prova prima una
+  // sola finestra di scansione: se basta (limite di risultati raggiunto, o registro tutto esaminato) è la
+  // risposta completa; altrimenti si riparte dall'indice su host, che esamina solo le azioni dell'host.
+  const rapida = cercaAperture(db, url, { finestra: limiti.finestra, finestreMax: 1 }, false)
+  if (rapida.troncato || !rapida.parziale) return rapida
+  return cercaAperture(db, url, limiti, true)
+}
+
+function cercaAperture(
+  db: Db,
+  url: string,
+  limiti: { finestra: number; finestreMax: number },
+  usaHost: boolean
+): { righe: RigaApertura[]; troncato: boolean; parziale: boolean } {
   const k = chiaveUrl(url)
   if (!k) return { righe: [], troncato: false, parziale: false }
   const confine = new RegExp('^(?:[A-Za-z0-9-]+\\.)*' + regexEscape(k) + '(?:[/?#].*)?$', 's')
@@ -221,17 +245,33 @@ export function chiHaAperto(
   const haEsito = colonne.some((c) => c.name === 'esito')
   const esitoUrl = haEsito ? 'COALESCE(u.esito, ?)' : '?'
   const like = likeEscape(k)
+  // Con la colonna `host_inv` (registri scritti da un raccoglitore recente) i candidati vengono dall'indice
+  // su host: l'host cercato e i suoi sottodomini sono un intervallo (`it.x`, poi da `it.x.` a `it.x/`).
+  // Le righe con `host_inv` NULL (scritte prima della migrazione o da un altro programma che non conosce
+  // la colonna) sono sempre candidate, così nessuna apertura sfugge; l'indice serve anche quelle.
+  // È un sovrainsieme di quello che `confine` accetta, che resta il filtro finale. CROSS JOIN fissa
+  // l'ordine: prima l'indice su host, poi l'azione per chiave. Senza la colonna: scansione per tempo.
+  const inv = hostInverso(k)
+  const perHost = usaHost && inv !== '' && colonne.some((c) => c.name === 'host_inv')
   // Il lavoro è limitato in due modi. (1) Paginazione per chiave su (ts, id): ogni finestra riparte dal
   // punto dove è finita la precedente, cercandolo nell'indice su ts, e non rilegge mai righe già viste.
   // (2) Un budget: al massimo `finestra` azioni per finestra e `finestreMax` finestre; finito il budget
   // si restituisce quanto trovato con `parziale: true` (le azioni più vecchie non sono state esaminate).
   // L'ordine è ts decrescente con i NULL in fondo (come SQLite): prima la fase con ts, poi quella senza.
   const finestra = (cond: string) =>
-    db.prepare(
-      `SELECT a.id, a.chiave, a.ts, a.agente, a.strumento, a.esito AS esito_azione, a.sessione,
-              EXISTS (SELECT 1 FROM azioni_url u WHERE u.chiave = a.chiave AND u.url LIKE ? ESCAPE '\\') AS m
-       FROM azioni a WHERE ${cond} ORDER BY a.ts DESC, a.id DESC LIMIT ?`
-    )
+    perHost
+      ? db.prepare(
+          `SELECT DISTINCT a.id, a.chiave, a.ts, a.agente, a.strumento, a.esito AS esito_azione, a.sessione, 1 AS m
+           FROM azioni_url u CROSS JOIN azioni a ON a.chiave = u.chiave
+           WHERE (u.host_inv = ? OR (u.host_inv >= ? AND u.host_inv < ?) OR u.host_inv IS NULL) AND ${cond}
+           ORDER BY a.ts DESC, a.id DESC LIMIT ?`
+        )
+      : db.prepare(
+          `SELECT a.id, a.chiave, a.ts, a.agente, a.strumento, a.esito AS esito_azione, a.sessione,
+                  EXISTS (SELECT 1 FROM azioni_url u WHERE u.chiave = a.chiave AND u.url LIKE ? ESCAPE '\\') AS m
+           FROM azioni a WHERE ${cond} ORDER BY a.ts DESC, a.id DESC LIMIT ?`
+        )
+  const filtro: unknown[] = perHost ? [inv, inv + '.', inv + '/'] : [like]
   const conTs = finestra('a.ts <= ? AND (a.ts < ? OR a.id < ?)')
   const senzaTs = finestra('a.ts IS NULL AND a.id < ?')
   const titolo = db.prepare('SELECT titolo FROM sessioni WHERE sessione = ?')
@@ -245,7 +285,7 @@ export function chiHaAperto(
   let id = Number.MAX_SAFE_INTEGER
   for (let n = 0; n < limiti.finestreMax; n++) {
     const righe: Record<string, unknown>[] =
-      fase === 'ts' ? conTs.all(like, ts, ts, id, limiti.finestra) : senzaTs.all(like, id, limiti.finestra)
+      fase === 'ts' ? conTs.all(...filtro, ts, ts, id, limiti.finestra) : senzaTs.all(...filtro, id, limiti.finestra)
     for (const r of righe) {
       if (!r.m) continue
       const u = urlsDi.all(r.esito_azione ?? null, r.chiave, like).find((x) => confine.test(chiaveUrl(testo(x.url))))

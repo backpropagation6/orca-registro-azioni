@@ -213,6 +213,40 @@ test('chi ha aperto: budget di lavoro, ricerca parziale dichiarata (second pass 
   }
 })
 
+test('chi ha aperto: ricerca per host, anche sulle righe con host_inv NULL (revisione finale 11 dic, 3)', async () => {
+  // 450 falsi più recenti: la prima finestra da 100 non basta e si passa all'indice su host
+  const pieno = await creaDbFinto({ extraFalsi: 450, hostInv: {} })
+  try {
+    const db = await main.apriDb(pieno)
+    try {
+      const r = main.chiHaAperto(db, 'https://example.it/blog/', { finestra: 100, finestreMax: 3 })
+      assert.deepEqual(r.righe.map((x: any) => x.id), [3, 2])
+      assert.equal(r.parziale, false)
+      const piano = db.prepare(
+        "EXPLAIN QUERY PLAN SELECT 1 FROM azioni_url u WHERE u.host_inv = 'it.example' OR (u.host_inv >= 'it.example.' AND u.host_inv < 'it.example/') OR u.host_inv IS NULL"
+      ).all().map((x: any) => String(x.detail)).join(' | ')
+      assert.ok(piano.includes('azioni_url_host'), piano)
+    } finally {
+      db.close()
+    }
+  } finally {
+    await rimuoviDbFinto(pieno)
+  }
+  // k3 scritta da un programma che non conosce la colonna: host_inv NULL, deve comparire lo stesso
+  const misto = await creaDbFinto({ extraFalsi: 450, hostInv: { nulle: ['k3'] } })
+  try {
+    const db = await main.apriDb(misto)
+    try {
+      const r = main.chiHaAperto(db, 'https://example.it/blog/', { finestra: 100, finestreMax: 3 })
+      assert.deepEqual(r.righe.map((x: any) => x.id), [3, 2])
+    } finally {
+      db.close()
+    }
+  } finally {
+    await rimuoviDbFinto(misto)
+  }
+})
+
 test('database assente o illeggibile: messaggio, non un crash', async () => {
   const fs = await import(FS)
   await conWorker('/path/that/does/not/exist/azioni.db', async (w) => {
