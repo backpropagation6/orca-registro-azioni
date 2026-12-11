@@ -932,17 +932,20 @@ def salva(con: sqlite3.Connection, azioni: list[dict], sess: dict, runtime: str,
 
 # --------------------------------------------------------------------------- hook
 
-# tools whose hook target is a shell command (Claude Code and Codex names)
+# tools whose hook target is a shell command, for lines written before the `comando` field
 STRUMENTI_SHELL = frozenset(("Bash", "shell", "exec_command", "local_shell", "container.exec"))
 
 
-def _bersaglio_hook(strumento: str, testo: str) -> str:
+def _bersaglio_hook(r: dict, testo: str) -> str:
     """Target of a hook line. A shell command the hook wrote whole (it ran with
     REGISTRO_AZIONI_COMANDO_INTERO=1) is reduced here as well, unless ingest runs with the
-    variable too: the database follows the setting of ingest, not the one of the hook."""
-    if (strumento in STRUMENTI_SHELL and not comando_intero() and not testo.startswith("<comando:")
-            and testo != _bersaglio_mod.SEGNAPOSTO_ENV):
-        return riassumi_comando(testo)
+    variable too: the database follows the setting of ingest, not the one of the hook. A
+    command is a line with `comando: true` (any tool whose input has `command`) or, in lines
+    written before that field, a line of a shell tool."""
+    comando = r.get("comando") is True or (r.get("comando") is None and r["strumento"] in STRUMENTI_SHELL)
+    if comando and not comando_intero() and not testo.startswith("<comando:") and testo != _bersaglio_mod.SEGNAPOSTO_ENV:
+        # the hook already masked the text: `<mascherato>` would be read as two redirections
+        return riassumi_comando(testo.replace(_maschera_mod.MASK, "MASCHERATO"))
     return testo
 
 
@@ -958,7 +961,7 @@ def _azione_hook(r, path: Path) -> dict | None:
          "ts": _ts_hook(r.get("ts")), "agente": _testo(r.get("agente")),
          "agente_fonte": _testo(r.get("agente_fonte")), "cartella": _testo(r.get("cartella")),
          "strumento": r["strumento"],
-         "bersaglio": tronca(maschera(_bersaglio_hook(r["strumento"], _testo(r.get("bersaglio")) or ""))), "url": None,
+         "bersaglio": tronca(maschera(_bersaglio_hook(r, _testo(r.get("bersaglio")) or ""))), "url": None,
          "esito": _testo(r.get("esito")) or "senza-esito", "exit_code": intero_sqlite(r.get("exit_code")),
          "prov_tipo": None, "prov_rif": None, "prov_ts": None, "prov_descr": None,
          "fonte_file": f"hook:{path}", "orca": json.dumps(r["orca"], sort_keys=True)

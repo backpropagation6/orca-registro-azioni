@@ -578,7 +578,12 @@ def scenari_hook_intero(tmp: Path) -> None:
          "strumento": "Bash", "bersaglio": "deploy-tool --project acme " + segreto + " && git push origin main",
          "url": None, "esito": "ok"}
     letto = dict(r, tool_use_id="hN2r", strumento="Read", bersaglio="/repo/README.md")
-    (hook / "azioni-2026-12.jsonl").write_text(json.dumps(r) + "\n" + json.dumps(letto) + "\n", encoding="utf-8")
+    # third round: any tool whose input has `command` (the hook writes `comando: true`), and a
+    # command already masked by the hook keeps its program name
+    altro = dict(r, tool_use_id="hN2p", strumento="PowerShell", comando=True)
+    mascherato = dict(r, tool_use_id="hN2m", bersaglio="DB_PASS=<mascherato> psql -c x", comando=True)
+    righe = [r, letto, altro, mascherato]
+    (hook / "azioni-2026-12.jsonl").write_text("".join(json.dumps(x) + "\n" for x in righe), encoding="utf-8")
     for intero, atteso in ((False, "deploy-tool \u2026 && git push \u2026"), (True, None)):
         db = d / ("intero" if intero else "ridotto") / "azioni.db"
         env = {k: v for k, v in os.environ.items() if k != "REGISTRO_AZIONI_COMANDO_INTERO"}
@@ -594,11 +599,14 @@ def scenari_hook_intero(tmp: Path) -> None:
         con = sqlite3.connect(db)
         bers = dict(con.execute("SELECT chiave, bersaglio FROM azioni"))
         con.close()
-        b = bers.get("claude:hN2") or ""
-        if intero:
-            check("git push origin main" in b, f"N2: whole command not kept with the variable: {b!r}")
-        else:
-            check(b == atteso and segreto not in b, f"N2: hook command not reduced: {b!r}")
+        for k in ("claude:hN2", "claude:hN2p"):
+            b = bers.get(k) or ""
+            if intero:
+                check("git push origin main" in b, f"N2: whole command not kept with the variable ({k}): {b!r}")
+            else:
+                check(b == atteso and segreto not in b, f"N2: hook command not reduced ({k}): {b!r}")
+        if not intero:
+            check(bers.get("claude:hN2m") == "psql \u2026", f"N2: masked command: {bers.get('claude:hN2m')!r}")
         check(bers.get("claude:hN2r") == "/repo/README.md", f"N2: Read target changed: {bers.get('claude:hN2r')!r}")
 
 

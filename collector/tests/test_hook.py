@@ -93,6 +93,7 @@ class HookTest(unittest.TestCase):
         self.assertEqual((p.returncode, p.stdout), (0, ""))
         r = lines(d)[0]
         self.assertEqual(r["bersaglio"], "psql \u2026 && curl \u2026")
+        self.assertIs(r["comando"], True)  # ingest reduces a line with this field again (N2)
         self.assertNotIn(segreto, "".join(f.read_text() for f in d.glob("azioni-*.jsonl")))
         self.assertTrue(r["url"][0]["url"].startswith("https://api.example.com/v1"))
 

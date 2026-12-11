@@ -252,11 +252,31 @@ class ComandoRidottoTest(unittest.TestCase):
             ("echo $((1<<3))\ngit push", f"echo {A} ; git push"),
             (f"echo $(( a << {h} ))\nls", f"echo {A} ; ls"),
             (f"ls # it's {h}", "ls"),
-            (f"git -C /{h} status", f"git status {A}"),
+            (f"git -C /{h} status", f"git {A}"),
             (f"case $1 in start) systemctl start {h};; esac", f"case {A} ) systemctl start {A} ; esac"),
         ]:
             self.assertEqual(B.comando_da_salvare(cmd), atteso, repr(cmd))
             self.assertNotIn(h, B.comando_da_salvare(cmd), repr(cmd))
+
+    def test_third_round_cases(self):
+        """Targeted re-read (11 Dec 2026), third round: an option before the subcommand hides the
+        rest, a `<<` of an unknown form stores only the length, comments are dropped only outside
+        quotes, arithmetic is not blanked on a line with a quote, `case` patterns are hidden."""
+        A = B.ALTRO
+        s = "segretissimo"
+        for cmd, atteso in [
+            (f"vercel --token {s} deploy", f"vercel {A}"),
+            (f"docker --password {s} login", f"docker {A}"),
+            (f"npm --otp {s} publish", f"npm {A}"),
+            (f"echo 'x\n# ' \"y\nz ' w\n{s}\n# \"\nls # it's", f"echo {A} ; ls"),
+            (f"echo '((' ; cat <<EOF ; echo '))'\n{s}\nEOF", f"echo {A}"),
+            (f"case $x in a) :;; {s}) :;; esac", f"case {A} ) {A} ; {A} ) {A} ; esac"),
+            (f"case $x in\n a|{s}) echo;;\n *) ls;;\nesac\ngit push", f"case {A} ) echo ; {A} ) ls ; esac ; git push"),
+        ]:
+            self.assertEqual(B.comando_da_salvare(cmd), atteso, repr(cmd))
+        for cmd in [f"cat <<EO\"F\"\n{s}\nEOF\nls", f"cat <<E\\OF\n{s}\nEOF\nls", f"cat <<END!\n{s}\nEND!\nls",
+                    f"cat <<$'EOF'\n{s}\nEOF\nls", f'echo "a<<{s}"; ls']:
+            self.assertEqual(B.comando_da_salvare(cmd), f"<comando: {len(cmd)} car.>", repr(cmd))
 
     def test_hostile_commands_stay_fast(self):
         import time
