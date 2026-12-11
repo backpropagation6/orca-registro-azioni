@@ -72,7 +72,7 @@ Entrambe in Orca, Impostazioni, Plugin, Action registry.
 
 ## Sviluppo e test
 
-- Raccoglitore: `python3 -m unittest discover -s collector/tests -v`. Ogni test gira in una home temporanea e non tocca le tue impostazioni né il tuo registro; il LaunchAgent è sempre solo a secco e un finto `launchctl` ne fa le veci. I controlli di tempo tengono il migliore di più prove e vengono saltati, con il motivo, quando la macchina è occupata. Quando la suite aveva 30 test, il tempo è andato da 41 a 178 secondi [misura propria, 5 esecuzioni complete su un portatile, load average da 1 a 3]; con 62 test ha richiesto 134 secondi su Linux [misura propria, N=1, Python 3.13 in un container]. Eseguiti come root, i controlli sul file illeggibile vengono saltati, perché i permessi 0 non fermano root.
+- Raccoglitore: `python3 -m unittest discover -s collector/tests -v`. Ogni test gira in una home temporanea e non tocca le tue impostazioni né il tuo registro; il LaunchAgent è sempre solo a secco e un finto `launchctl` ne fa le veci. I controlli di tempo tengono il migliore di più prove e vengono saltati, con il motivo, quando la macchina è occupata. Eseguiti come root, i controlli sul file illeggibile vengono saltati, perché i permessi 0 non fermano root.
 - Pannello: `orca plugin test .` (worker su un database finto, pannello con dati finti, italiano e inglese) e `orca plugin check .` (disegna il pannello sul worker vero per ogni scenario in `src/panel.check.ts`). Impostare `REGISTRO_CHECK_DB` su un file database aggiunge uno scenario che disegna il pannello su quello.
 - `docs/acceptance.md` registra una prova da zero dell'intera catena in una home temporanea.
 
