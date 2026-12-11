@@ -74,9 +74,9 @@ test('timeline: problemi prima del taglio a 200 e conteggi per esito col solo fi
       const perAgente: any = await w.request('registro.timeline', { agente: 'claude-subagent:verificatore', soloProblemi: true })
       assert.deepEqual(perAgente.conteggi, { negato: 1 })
       assert.deepEqual(perAgente.righe.map((x: any) => x.id), [4])
-      const rifiuto: any = await w.request('registro.timeline', { soloProblemi: 'sì', lingua: 'it' })
+      const rifiuto: any = await w.request('registro.timeline', ({ soloProblemi: 'sì', lingua: 'it' } as any))
       assert.deepEqual(rifiuto, { ok: false, errore: 'Filtro non valido.' })
-      const rifiutoEn: any = await w.request('registro.timeline', { soloProblemi: 'sì', lingua: 'en' })
+      const rifiutoEn: any = await w.request('registro.timeline', ({ soloProblemi: 'sì', lingua: 'en' } as any))
       assert.deepEqual(rifiutoEn, { ok: false, errore: 'Invalid filter.' })
     })
   } finally {
@@ -102,9 +102,9 @@ test('azione: riga intera con sessione e URL aperti; id assente o non valido', a
       assert.match(manca.errore, /non trovata/)
       const mancaEn: any = await w.request('registro.azione', { id: 999, lingua: 'en' })
       assert.match(mancaEn.errore, /Action 999 not found/)
-      const storta: any = await w.request('registro.azione', { id: '3', lingua: 'it' })
+      const storta: any = await w.request('registro.azione', ({ id: '3', lingua: 'it' } as any))
       assert.deepEqual(storta, { ok: false, errore: 'Azione non valida.' })
-      const stortaEn: any = await w.request('registro.azione', { id: '3', lingua: 'en' })
+      const stortaEn: any = await w.request('registro.azione', ({ id: '3', lingua: 'en' } as any))
       assert.deepEqual(stortaEn, { ok: false, errore: 'Invalid action.' })
     })
   } finally {
