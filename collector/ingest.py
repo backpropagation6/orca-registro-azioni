@@ -54,6 +54,7 @@ chiave_url = _bersaglio_mod.chiave_url
 testo_di = _bersaglio_mod.testo_di
 riassumi_input = _bersaglio_mod.riassumi_input
 riduci_comando_env = _bersaglio_mod.riduci_comando_env
+comando_da_salvare = _bersaglio_mod.comando_da_salvare
 bersaglio_e_url = _bersaglio_mod.bersaglio_e_url
 
 _spec_d = importlib.util.spec_from_file_location("destinazione", Path(__file__).resolve().parent / "lib" / "destinazione.py")
@@ -723,9 +724,10 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
             exit_code = None
             if ity == "CommandExecution":
                 strumento = "shell"
-                bers = _codex_comando(it.get("command"))
-                bers = riduci_comando_env(bers)
-                passi = [(u, None) for u in trova_url(bers)]
+                grezzo = _codex_comando(it.get("command"))
+                testo_fonte = riduci_comando_env(grezzo)  # URLs and provenance: the whole command
+                bers = comando_da_salvare(grezzo)          # stored: reduced unless COMANDO_INTERO
+                passi = [(u, None) for u in trova_url(testo_fonte)]
                 exit_code = it.get("exit_code")
                 uscita = str(it.get("aggregated_output") or "")
                 esito = _esito_codex(it.get("status"), exit_code)
@@ -733,6 +735,7 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
             elif ity == "McpToolCall":
                 strumento = f"mcp:{it.get('server')}.{it.get('tool')}"
                 bers, passi = bersaglio_e_url(str(it.get("tool")), it.get("arguments") or {})
+                testo_fonte = bers
                 esito = _esito_codex(it.get("status"))
                 uscita = testo_di((it.get("result") or {}).get("content")) if isinstance(it.get("result"), dict) else ""
                 cartella = sess["cartella"]
@@ -740,6 +743,7 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
                 strumento = str(ity or "?")
                 ridotto = {k: v for k, v in it.items() if k not in ("aggregated_output", "result", "output", "id")}
                 bers, passi = bersaglio_e_url(strumento, ridotto)
+                testo_fonte = bers
                 esito = "ok" if it.get("status") in ("completed", None) else _esito_codex(it.get("status"))
                 uscita = testo_di(it.get("result") or it.get("output"))
                 cartella = sess["cartella"]
@@ -748,7 +752,7 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
             a["esito"] = esito
             a["exit_code"] = intero_sqlite(exit_code)
             azioni.append(a)
-            fonte.aggiungi(ts, "azione-precedente", a["chiave"], f"{strumento} {a['_bers_m'][:200]}", bers)
+            fonte.aggiungi(ts, "azione-precedente", a["chiave"], f"{strumento} {a['_bers_m'][:200]}", testo_fonte)
             fonte.aggiungi(ts, "risultato-strumento", a["chiave"], f"risultato di {strumento} {a['_bers_m'][:200]}",
                            uscita)
             continue
@@ -761,7 +765,7 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
             cmds = _comandi_da_script(script)
             if cmds:
                 ridotti = [riduci_comando_env(c) for c in cmds]
-                bers = " ; ".join(ridotti)
+                bers = " ; ".join(comando_da_salvare(c) for c in cmds)
                 strumento = "exec_command"
             else:
                 ridotti = [riduci_comando_env(script)]

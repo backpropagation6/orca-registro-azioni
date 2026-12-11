@@ -181,3 +181,45 @@ class EnvWriteTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ComandoRidottoTest(unittest.TestCase):
+    """Default: a shell command is stored as program names and operators (lib/bersaglio.py)."""
+
+    def setUp(self):
+        import os
+        vecchio = os.environ.pop(B.ENV_COMANDO_INTERO, None)
+        if vecchio is not None:
+            self.addCleanup(os.environ.__setitem__, B.ENV_COMANDO_INTERO, vecchio)
+
+    def test_cases(self):
+        A = B.ALTRO
+        for cmd, atteso in [
+            ("git push origin main", f"git push {A}"),
+            ("curl -u alice:" + VALORE + " https://x.it/a | jq .k > out.json 2>&1", f"curl {A} | jq {A}"),
+            ("cd /repo && npm install && npm test", f"cd {A} && npm install && npm test"),
+            ("API_KEY=" + VALORE + " python3 script.py --token " + VALORE, f"python3 {A}"),
+            ("sudo -u root env FOO=1 timeout 5 /usr/bin/git status", f"sudo env timeout git status {A}"),
+            ('echo "a; ' + VALORE + '" ; ls -la', f"echo {A} ; ls {A}"),
+            ("cat > notes.txt <<EOF\n" + VALORE + "\nrm -rf /\nEOF\necho done", f"cat {A}"),
+            ("echo '" + VALORE, "<comando: " + str(len("echo '" + VALORE)) + " car.>"),
+            ("ls\n\nls", "ls ; ls"),
+            ("$EDITOR " + VALORE, A),
+            ("ls 2>/dev/null >&2 | wc -l", f"ls {A} | wc {A}"),
+            ("printf x > .env", B.SEGNAPOSTO_ENV),
+        ]:
+            self.assertEqual(B.comando_da_salvare(cmd), atteso, cmd)
+            self.assertNotIn(VALORE, B.comando_da_salvare(cmd), cmd)
+
+    def test_urls_still_come_from_the_whole_command(self):
+        target, urls = B.bersaglio_e_url("Bash", {"command": "curl -s https://api.example.com/x?q=1 | jq ."})
+        self.assertEqual(target, f"curl {B.ALTRO} | jq {B.ALTRO}")
+        self.assertEqual([u for u, _ in urls], ["https://api.example.com/x?q=1"])
+
+    def test_whole_command_on_request(self):
+        import os
+        os.environ[B.ENV_COMANDO_INTERO] = "1"
+        try:
+            self.assertEqual(B.comando_da_salvare("git push origin main"), "git push origin main")
+        finally:
+            del os.environ[B.ENV_COMANDO_INTERO]
+

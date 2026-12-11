@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
+import shlex
 from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location("maschera", Path(__file__).with_name("maschera.py"))
@@ -128,6 +130,132 @@ def riduci_comando_env(cmd: str) -> str:
     return cmd
 
 
+# --------------------------------------------------------------------------- reduced commands
+#
+# By default the registry does not store a shell command as written: only the program names, a
+# subcommand word for the tools in `_CON_SOTTOCOMANDO` (`git push`, `npm install`) and the
+# operators between commands; every other word becomes `…`. Values, file names, quoted text and
+# heredoc bodies are never stored, so a secret in a form the mask does not know is not stored
+# either. URLs are still taken from the whole command (masked, as before). With
+# REGISTRO_AZIONI_COMANDO_INTERO=1 in the environment the whole command is stored, masked.
+
+ENV_COMANDO_INTERO = "REGISTRO_AZIONI_COMANDO_INTERO"
+_OPERATORI = {";", "&&", "||", "|", "&", "|&", ";;", "(", ")", "\n"}
+# wrappers whose next word is the real program, with their options that take a value
+_INVOLUCRI = {
+    "sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U"}, "env": {"-u", "-C", "-S"},
+    "command": set(), "exec": {"-a"}, "nice": {"-n"}, "nohup": set(), "time": set(),
+    "timeout": {"-s", "-k"}, "xargs": {"-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a"},
+}
+_PUNTEGGIATURA = set(";&|()\n")
+_CON_SOTTOCOMANDO = {
+    "git", "gh", "npm", "pnpm", "yarn", "bun", "deno", "npx", "pip", "pip3", "uv", "poetry", "cargo", "go",
+    "docker", "podman", "kubectl", "helm", "brew", "apt", "apt-get", "make", "terraform", "gcloud", "aws",
+    "az", "systemctl", "launchctl", "orca", "claude", "codex", "supabase", "vercel", "firebase", "heroku",
+}
+_PAROLA_PROGRAMMA = re.compile(r"[A-Za-z0-9._+-]{1,40}")
+_PAROLA_SOTTOCOMANDO = re.compile(r"[a-z][a-z0-9-]{0,24}")
+_ASSEGNAZIONE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
+_DURATA = re.compile(r"[0-9.]+[smhd]?")
+ALTRO = "\u2026"  # …
+
+
+def comando_intero() -> bool:
+    return os.environ.get(ENV_COMANDO_INTERO) == "1"
+
+
+def riassumi_comando(cmd: str) -> str:
+    """Reduced form of a shell command: `curl -u a:b https://x | jq .k > out` -> `curl … | jq …`.
+
+    A command that does not parse (an open quote) becomes `<comando: N car.>`. After a heredoc
+    (`<<`) only the line of the heredoc is read: the lines below are its body, not commands."""
+    lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()\n")
+    lex.whitespace = " \t\r"
+    lex.commenters = ""
+    try:
+        parole = list(lex)
+    except ValueError:
+        return f"<comando: {len(cmd)} car.>"
+    out: list[str] = []
+    seg: list[str] = []      # what is shown of the current command
+    nascosto = False         # some word of the current command is hidden
+    stato = "inizio"         # inizio | dopo_involucro | sottocomando | argomenti
+    prog = ""
+    salta = False            # the next word is the target of a redirection, or the value of an option
+    heredoc = False
+
+    def chiudi():
+        nonlocal seg, nascosto
+        if nascosto and (not seg or seg[-1] != ALTRO):
+            seg.append(ALTRO)
+        if seg:
+            out.append(" ".join(seg))
+        seg, nascosto = [], False
+
+    for i, w in enumerate(parole):
+        if set(w) <= _PUNTEGGIATURA:
+            if salta and w == "&":
+                continue                       # `>&2`: still the redirection
+            salta = False
+            chiudi()
+            op = w.replace("\n", "")
+            if op:
+                out.append(op)
+            if "\n" in w:
+                if heredoc:
+                    if not out or not out[-1].endswith(ALTRO):
+                        out.append(ALTRO)
+                    break
+                if not op:
+                    out.append(";")
+            stato, prog = "inizio", ""
+            continue
+        if set(w) <= {"<", ">"}:
+            if w == "<" and i + 1 < len(parole) and parole[i + 1].startswith("<"):
+                heredoc = True
+            salta, nascosto = True, True
+            continue
+        if w.isdigit() and i + 1 < len(parole) and set(parole[i + 1]) <= {"<", ">"}:
+            continue                           # file descriptor of a redirection: `2>`
+        if salta:
+            salta = False
+            continue
+        if stato in ("inizio", "dopo_involucro"):
+            if _ASSEGNAZIONE.match(w) or (stato == "dopo_involucro" and (w.startswith("-") or _DURATA.fullmatch(w))):
+                nascosto = True
+                salta = stato == "dopo_involucro" and w in _INVOLUCRI.get(prog, ())
+                continue
+            nome = w.rstrip("/").rsplit("/", 1)[-1]
+            if not _PAROLA_PROGRAMMA.fullmatch(nome):
+                seg.append(ALTRO)
+                stato = "argomenti"
+                continue
+            seg.append(nome)
+            prog = nome
+            stato = "dopo_involucro" if nome in _INVOLUCRI else (
+                "sottocomando" if nome in _CON_SOTTOCOMANDO else "argomenti")
+            continue
+        if stato == "sottocomando" and _PAROLA_SOTTOCOMANDO.fullmatch(w):
+            seg.append(w)
+            stato = "argomenti"
+            continue
+        stato = "argomenti"
+        nascosto = True
+    chiudi()
+    testo = " ".join(x for x in out if x)
+    testo = re.sub(r"(?:\s*;)+\s*$", "", re.sub(r"^\s*(?:;\s*)+", "", testo))
+    return re.sub(r"(?:\s*;\s*){2,}", " ; ", testo).strip() or f"<comando: {len(cmd)} car.>"
+
+
+def comando_da_salvare(cmd: str) -> str:
+    """Target of a shell command: environment-file writes reduced, then the reduced form unless
+    REGISTRO_AZIONI_COMANDO_INTERO=1. Take URLs from `riduci_comando_env(cmd)`, not from this."""
+    env = riduci_comando_env(cmd)
+    if comando_intero() or env == SEGNAPOSTO_ENV:
+        return env
+    return riassumi_comando(env)
+
+
 def bersaglio_e_url(strumento: str, inp) -> tuple[str, list[tuple[str, int | None]]]:
     """Readable target (not yet masked) and URLs opened by a call.
 
@@ -159,7 +287,7 @@ def bersaglio_e_url(strumento: str, inp) -> tuple[str, list[tuple[str, int | Non
         cmd = inp["command"] if isinstance(inp["command"], str) else " ".join(map(str, inp["command"]))
         ridotto = riduci_comando_env(cmd)
         # URLs come from the reduced text: a URL inside what is written to an environment file is content
-        return ridotto, [(u, None) for u in urls + trova_url(ridotto)]
+        return comando_da_salvare(cmd), [(u, None) for u in urls + trova_url(ridotto)]
     for k in ("file_path", "notebook_path", "path"):
         if isinstance(inp.get(k), str):
             p = inp[k]
