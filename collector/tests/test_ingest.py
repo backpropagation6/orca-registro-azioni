@@ -721,6 +721,10 @@ class IngestTest(unittest.TestCase):
         p = run(anc / "sub" / "a.db")
         self.assertEqual(p.returncode, 0, p.stderr)
 
+    def test_final_review(self):
+        scenari_finale(self.tmp)
+        self.done()
+
     def test_review_scenarios(self):
         scenari_review(self.tmp)
         self.done()
@@ -731,10 +735,6 @@ class IngestTest(unittest.TestCase):
 
     def test_seventh_round(self):
         scenari_settima(self.tmp)
-        self.done()
-
-    def test_final_review(self):
-        scenari_finale(self.tmp)
         self.done()
 
 
