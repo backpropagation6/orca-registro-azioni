@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0, 11 December 2026
+
+First public version.
+
+- Panel: read-only timeline of the last 24 hours (problems first), search of the actions that opened a URL, detail of each action; Italian and English, following Orca's locale.
+- Collector: Claude Code hook (`PostToolUse`, `PostToolUseFailure`), `ingest.py` for Claude Code transcripts and Codex sessions, `install.py` with diff, backup, lock and uninstall, optional macOS LaunchAgent.
+- Secret masking before anything is written, fail-closed if the masking library or the pattern list does not load; environment files are reduced to their name.
+- Shell commands stored in a reduced form by default (program names, subcommands of well-known tools, reserved words and operators); `REGISTRO_AZIONI_COMANDO_INTERO=1` keeps them whole, masked. The hook marks each row with `comando` when the tool input carries a command, so commands of any shell tool are reduced.
+- Headers passed with `-H` or `--header` masked unless their name is in a short list of harmless ones, read as the shell reads one word.
+- `install.py --codex` adds the hook to Codex as well; on Linux the Orca database path, and a crontab line in the README for the periodic ingest (no scheduler is installed there).
+- URL search by host through an index on the reversed host, also on rows written without it.
+- Hardening from six review passes and three rounds of review of the pull requests: see [docs/security-review.md](docs/security-review.md).

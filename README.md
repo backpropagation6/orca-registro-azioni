@@ -69,7 +69,7 @@ Both are in Orca, Settings, Plugins, Action registry.
 
 - Collector: `python3 -m unittest discover -s collector/tests -v`. Every test runs in a temporary home and never touches your settings or registry; the LaunchAgent is only ever dry-run, and a stub stands in for `launchctl`. Timing checks keep the best of several runs and are skipped, with the reason, when the machine is busy. The suite has 62 tests. When an earlier version had 30, wall time ranged from 41 to 178 seconds [own measurement, 5 full runs on one laptop, load average 1 to 3]; the 62 tests took 134 seconds on Linux [own measurement, N=1, Python 3.13 in a container]. Run as root, the checks on an unreadable file are skipped, because mode 0 does not stop root.
 - Panel: `orca plugin test .` (worker against a fake database, panel with mock data, Italian and English) and `orca plugin check .` (renders the panel on the real worker for each scenario in `src/panel.check.ts`). Setting `REGISTRO_CHECK_DB` to a database file adds a scenario that renders the panel on it.
-- `docs/acceptance.md` records a from-scratch run of the whole chain in a temporary home.
+- `docs/acceptance.md` records a from-scratch run of the whole chain in a temporary home; `docs/security-review.md` lists the review findings fixed before 0.1.0, each with its regression test.
 
 ## License
 
