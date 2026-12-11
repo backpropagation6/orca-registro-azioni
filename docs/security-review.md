@@ -78,3 +78,33 @@ A sixth review of commit 77ec6f2 confirmed the three earlier fixes and returned 
 | # | Finding | Fix | Test |
 |---|---------|-----|------|
 | 1 | `sed -iBAK` and `perl -piBAK` (attached backup suffix, clustered options) bypassed the env-write rule | Closed by class instead of by option shape: `sed`, `perl`, `ruby`, `awk`, `gawk`, `ed`, `ex`, `vi`, `vim`, `python*` and `node` as a command word count as a writer whatever the options, so a command that names an environment file and uses any of them is replaced by the constant placeholder. Side effect, documented in the README next to `cat .env 2>&1`: read-only uses (`sed -n 1p .env`) are hidden too. `python -c` moves from limits to covered | `test_bersaglio.py::test_editors_and_interpreters_are_writers_whatever_the_options` (sed -iBAK, -i.bak, -E -i, --in-place=, perl -piBAK / -pi.bak, ruby -i.bak, awk -i inplace, python, node, vim, ed, path-qualified and `env`-wrapped, with `.env` and `.env.local`; the same words without an environment file are left alone), `test_hook.py::test_environment_files` (sed -iBAK, perl -piBAK, ruby -i.bak end to end through the hook) |
+
+## Review of the pull requests, 11 December 2026
+
+The pull requests #1 to #6 and a type fix were read together, merged in a scratch branch in the order #1, #6, #2, #3, #4, #5, then the type fix. The first round returned NOT APPROVED, the second APPROVED WITH RESERVATIONS; every finding of both rounds was fixed in the branch of its pull request.
+
+First round:
+
+| Finding | Fix | Test |
+| --- | --- | --- |
+| reduced commands still stored values: `$( )`, `=( )`, `<( )`, `(( ))`, backslash continuations, words shaped like a token in the place of a program, heredoc bodies with an apostrophe | `riassumi_comando` in `collector/lib/bersaglio.py` rewritten: groups hidden whole, continuations joined, heredoc bodies dropped, token-shaped words hidden in every position | `test_bersaglio.py::test_final_review_cases` |
+| the README did not say which rows a changed setting rewrites | README (EN, IT): rows are rewritten only when the transcript they came from is read again, or when they came from the hook | none (documentation) |
+| rows written with an empty `host_inv` (by another writer) missing from the search by host | `src/worker.ts`: `OR u.host_inv IS NULL` in the host query | `worker.test.ts`, "ricerca per host, anche sulle righe con host_inv NULL" (fails without the fix) |
+| provenance lost in the earlier Codex format (`function_call`) once the target is reduced | `collector/ingest.py`: the provenance index takes the whole command, filtered for environment files | `test_ingest.py::test_final_review` |
+| the environment-file filter was quadratic on long commands | `_NOME_ENV_RE` and `_DIRECTORY_RE` made linear, `dd ... of=` read by `_dd_scrive`; same decisions as before on 60,000 random commands [own measurement, 11 Dec 2026] | `test_bersaglio.py::test_hostile_commands_stay_fast` |
+| `install.py --uninstall` stopped at the first part that failed | each part is removed on its own, exit 1 if one is left | `test_install.py::test_uninstall_goes_on_when_one_part_fails` |
+| timings in the README without a file behind them | removed | none (documentation) |
+| a header with a name outside the known list (`X-Tok`) kept its value | `_HEADER_RE` masks every header outside `_HEADER_INNOCUI` | `maschera_cases.py`, cases `header ...` |
+
+Second round:
+
+| Finding | Fix | Test |
+| --- | --- | --- |
+| N1: fixes only in local branches | branches pushed to their pull requests | `git log origin/<branch>` |
+| N2: a command written whole by the hook (variable set there) stayed whole in the database, and the hook files keep it | `_bersaglio_hook` in `collector/ingest.py` reduces hook targets of shell tools unless ingest also has the variable; README: delete `azioni-*.jsonl` too when going back | `test_ingest.py::test_hook_whole_command_reduced` |
+| N3: header forms left readable (`-sH`, `-H'X: v'`, `-HX:v`, `X:"v"`, dotted names, leading spaces, a value after the closing quote, a value holding `<mascherato>` and more) and a false positive on `grep -H 'TODO: x'` | `_maschera_header` in `collector/lib/maschera.py`: a second reading, once the other rules are at their fixed point, reads the header as one shell word and masks the rest of it; both readings skip commands that start with `grep`, `rg` and similar tools. Against the earlier rule: 0 more values left readable on 360,000 random texts, grep cases excluded, no text without a fixed point [own measurement, 11 Dec 2026, 6 seeds] | `maschera_cases.py`, cases `N3 ...` and the `N3 headers` timing probes |
+| N4: `pop(0)` in the heredoc loop | index instead of `pop(0)` | `test_bersaglio.py::test_hostile_commands_stay_fast` (4,000 heredocs) |
+| N5: `if`/`then`/`do`, `$((1<<3))`, a comment with an apostrophe and `git -C dir` made the reduced command unreadable | reserved words shown, arithmetic skipped when looking for heredocs, comments dropped, options before the subcommand hidden with their value | `test_bersaglio.py::test_targeted_reread_cases` |
+| N6, point 9: a timing in microseconds in a comment, suite durations in the README, this file and the changelog behind the code | removed; this section and the 0.1.0 entries added | none (documentation) |
+
+Results on the scratch branch with every pull request merged: `python3 -m unittest discover -s collector/tests` 78 tests passing; `orca plugin test .` 33 passing, 0 failing; `orca plugin check .` exit 0; `tsc --noEmit` 0 errors (9 on `main` before the type fix); `gitleaks dir . --redact` no leaks found.
