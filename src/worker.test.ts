@@ -1,0 +1,320 @@
+// Prova il worker su un database FINTO (src/fixture.ts), mai su quello vero.
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import * as main from './worker'
+import { AGENTE_SENTINELLA, creaDbFinto, rimuoviDbFinto } from './fixture'
+
+const FS = 'node:fs'
+
+async function conWorker<T>(dbPath: string, prova: (w: Awaited<ReturnType<typeof mountWorker>>) => Promise<T>) {
+  const host = mockHost({ settings: { dbPath } })
+  const worker = await mountWorker(main, { host })
+  try {
+    return await prova(worker)
+  } finally {
+    await worker.deactivate()
+  }
+}
+
+test('timeline: ultime 24 ore, più recente in alto, ora locale, nessuna scrittura', async () => {
+  const file = await creaDbFinto()
+  const fs = await import(FS)
+  const prima = fs.readFileSync(file)
+  try {
+    await conWorker(file, async (w) => {
+      const r: any = await w.request('registro.timeline', {})
+      assert.equal(r.ok, true)
+      assert.deepEqual(r.righe.map((x: any) => x.id), [4, 3, 2])
+      assert.equal(r.totale, 3)
+      assert.equal(r.totaleFinestra, 3)
+      assert.ok(r.agenti.includes(AGENTE_SENTINELLA))
+      assert.ok(!r.agenti.includes('vecchio:fuori-finestra'))
+      assert.deepEqual(r.esiti, ['errore', 'negato', 'ok'])
+      assert.match(r.righe[0].ts_locale, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/)
+      assert.deepEqual(w.refusals, [])
+    })
+    assert.ok(fs.readFileSync(file).equals(prima), 'il file del database è cambiato')
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+})
+
+test('timeline: i filtri valgono prima del taglio a 200', async () => {
+  const file = await creaDbFinto({ extraOk: 205 })
+  try {
+    await conWorker(file, async (w) => {
+      const tutte: any = await w.request('registro.timeline', {})
+      assert.equal(tutte.righe.length, 200)
+      assert.equal(tutte.totale, 205 + 3)
+      // «negato» è la riga più recente (10 minuti fa), ma una più vecchia dei 205 extra non si vedrebbe:
+      const errore: any = await w.request('registro.timeline', { esito: 'errore' })
+      assert.deepEqual(errore.righe.map((x: any) => x.id), [3])
+      assert.equal(errore.totale, 1)
+      const agente: any = await w.request('registro.timeline', { agente: 'claude-subagent:verificatore' })
+      assert.deepEqual(agente.righe.map((x: any) => x.id), [4])
+      const entrambi: any = await w.request('registro.timeline', { agente: AGENTE_SENTINELLA, esito: 'errore' })
+      assert.deepEqual(entrambi.righe.map((x: any) => x.id), [3])
+    })
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+})
+
+test('timeline: problemi prima del taglio a 200 e conteggi per esito col solo filtro agente', async () => {
+  const file = await creaDbFinto({ extraOk: 205 })
+  try {
+    await conWorker(file, async (w) => {
+      const tutte: any = await w.request('registro.timeline', {})
+      assert.deepEqual(tutte.conteggi, { ok: 206, errore: 1, negato: 1 })
+      assert.match(tutte.oggi, /^\d{4}-\d\d-\d\d$/)
+      const problemi: any = await w.request('registro.timeline', { soloProblemi: true })
+      // il negato (10 minuti fa) e l'errore (60 minuti fa) restano, anche dietro 205 ok più recenti
+      assert.deepEqual(problemi.righe.map((x: any) => x.id), [4, 3])
+      assert.equal(problemi.totale, 2)
+      assert.deepEqual(problemi.conteggi, tutte.conteggi)
+      const perAgente: any = await w.request('registro.timeline', { agente: 'claude-subagent:verificatore', soloProblemi: true })
+      assert.deepEqual(perAgente.conteggi, { negato: 1 })
+      assert.deepEqual(perAgente.righe.map((x: any) => x.id), [4])
+      const rifiuto: any = await w.request('registro.timeline', { soloProblemi: 'sì', lingua: 'it' })
+      assert.deepEqual(rifiuto, { ok: false, errore: 'Filtro non valido.' })
+      const rifiutoEn: any = await w.request('registro.timeline', { soloProblemi: 'sì', lingua: 'en' })
+      assert.deepEqual(rifiutoEn, { ok: false, errore: 'Invalid filter.' })
+    })
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+})
+
+test('azione: riga intera con sessione e URL aperti; id assente o non valido', async () => {
+  const file = await creaDbFinto()
+  try {
+    await conWorker(file, async (w) => {
+      const r: any = await w.request('registro.azione', { id: 3, lingua: 'it' })
+      assert.equal(r.ok, true)
+      assert.equal(r.azione.bersaglio, 'curl esempio\nseconda riga')
+      assert.equal(r.azione.bersaglioTagliato, false)
+      assert.equal(r.azione.titolo, 'Sessione di prova')
+      assert.equal(r.azione.esito, 'errore')
+      assert.deepEqual(r.azione.urls.map((u: any) => u.url), ['https://example.it/blog'])
+      const due: any = await w.request('registro.azione', { id: 2 })
+      assert.equal(due.azione.urls[0].prov_descr, 'apri il blog')
+      const manca: any = await w.request('registro.azione', { id: 999, lingua: 'it' })
+      assert.equal(manca.ok, false)
+      assert.match(manca.errore, /non trovata/)
+      const mancaEn: any = await w.request('registro.azione', { id: 999, lingua: 'en' })
+      assert.match(mancaEn.errore, /Action 999 not found/)
+      const storta: any = await w.request('registro.azione', { id: '3', lingua: 'it' })
+      assert.deepEqual(storta, { ok: false, errore: 'Azione non valida.' })
+      const stortaEn: any = await w.request('registro.azione', { id: '3', lingua: 'en' })
+      assert.deepEqual(stortaEn, { ok: false, errore: 'Invalid action.' })
+    })
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+})
+
+test('chi ha aperto: sottodominio e query sì, prefisso a metà parola no, con provenienza', async () => {
+  const file = await creaDbFinto()
+  try {
+    await conWorker(file, async (w) => {
+      const r: any = await w.request('registro.chiHaAperto', { url: 'https://example.it/blog/' })
+      assert.equal(r.ok, true)
+      // k3 (example.it/blog) e k2 (www.example.it/blog/a?x=1) sì; example.it/blogger no.
+      assert.deepEqual(r.righe.map((x: any) => x.id), [3, 2])
+      const k2 = r.righe.find((x: any) => x.id === 2)
+      assert.equal(k2.prov_tipo, 'messaggio-utente')
+      assert.equal(k2.prov_descr, 'apri il blog')
+      assert.equal(k2.titolo, 'Sessione di prova')
+      const vuoto: any = await w.request('registro.chiHaAperto', { url: '   ' })
+      assert.equal(vuoto.ok, true)
+      assert.deepEqual(vuoto.righe, [])
+      assert.equal(vuoto.troncato, false)
+      const nessuno: any = await w.request('registro.chiHaAperto', { url: 'non-esiste.example' })
+      assert.deepEqual(nessuno.righe, [])
+    })
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+})
+
+test('chi ha aperto: oltre 50 azioni il worker lo dice (review Codex, R7)', async () => {
+  // example.it combacia con k2, k3 e k4 della fixture: 3 + 47 = 50 esatte, 3 + 48 = 51
+  const giuste = await creaDbFinto({ extraUrl: 47 })
+  try {
+    await conWorker(giuste, async (w) => {
+      const r: any = await w.request('registro.chiHaAperto', { url: 'example.it' })
+      assert.equal(r.righe.length, 50)
+      assert.equal(r.troncato, false)
+    })
+  } finally {
+    await rimuoviDbFinto(giuste)
+  }
+  const troppe = await creaDbFinto({ extraUrl: 48 })
+  try {
+    await conWorker(troppe, async (w) => {
+      const r: any = await w.request('registro.chiHaAperto', { url: 'example.it' })
+      assert.equal(r.righe.length, 50)
+      assert.equal(r.troncato, true)
+      assert.equal(r.righe[0].id, 500)
+    })
+  } finally {
+    await rimuoviDbFinto(troppe)
+  }
+})
+
+test('chi ha aperto: la ricerca pagina i candidati e salta quelli che combaciano solo con LIKE (review Codex 11 dic, 11)', async () => {
+  // 450 azioni più recenti il cui URL contiene example.it/blog ma non lo apre (3 pagine da 200): le due vere stanno dopo
+  const file = await creaDbFinto({ extraFalsi: 450 })
+  try {
+    await conWorker(file, async (w) => {
+      const r: any = await w.request('registro.chiHaAperto', { url: 'https://example.it/blog/' })
+      assert.equal(r.ok, true)
+      assert.deepEqual(r.righe.map((x: any) => x.id), [3, 2])
+      assert.equal(r.troncato, false)
+    })
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+  // molti più di 50 risultati veri e storico lungo: 50 righe, troncato, la più recente per prima
+  const tanti = await creaDbFinto({ extraUrl: 460, extraFalsi: 30 })
+  try {
+    await conWorker(tanti, async (w) => {
+      const r: any = await w.request('registro.chiHaAperto', { url: 'example.it' })
+      assert.equal(r.righe.length, 50)
+      assert.equal(r.troncato, true)
+      assert.equal(r.righe[0].id, 500)
+      assert.equal(new Set(r.righe.map((x: any) => x.id)).size, 50)
+    })
+  } finally {
+    await rimuoviDbFinto(tanti)
+  }
+})
+
+test('chi ha aperto: budget di lavoro, ricerca parziale dichiarata (second pass Codex, 7)', async () => {
+  const file = await creaDbFinto({ extraFalsi: 450 })
+  try {
+    const db = await main.apriDb(file)
+    try {
+      // 450 candidati finti davanti alle due righe vere: con finestre da 100 e 3 finestre non si arriva
+      const corto = main.chiHaAperto(db, 'https://example.it/blog/', { finestra: 100, finestreMax: 3 })
+      assert.deepEqual(corto.righe, [])
+      assert.equal(corto.parziale, true)
+      assert.equal(corto.troncato, false)
+      const lungo = main.chiHaAperto(db, 'https://example.it/blog/', { finestra: 100, finestreMax: 10 })
+      assert.deepEqual(lungo.righe.map((x: any) => x.id), [3, 2])
+      assert.equal(lungo.parziale, false)
+      // finestre che non dividono il totale: nessuna riga persa o ripetuta
+      const dispari = main.chiHaAperto(db, 'https://example.it/blog/', { finestra: 7, finestreMax: 1000 })
+      assert.deepEqual(dispari.righe.map((x: any) => x.id), [3, 2])
+    } finally {
+      db.close()
+    }
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+})
+
+test('database assente o illeggibile: messaggio, non un crash', async () => {
+  const fs = await import(FS)
+  await conWorker('/path/that/does/not/exist/azioni.db', async (w) => {
+    const r: any = await w.request('registro.timeline', { lingua: 'it' })
+    assert.equal(r.ok, false)
+    assert.match(r.errore, /Database assente/)
+    const en: any = await w.request('registro.timeline', { lingua: 'en' })
+    assert.match(en.errore, /Database not found: \/path\/that\/does\/not\/exist\/azioni\.db/)
+    const senza: any = await w.request('registro.timeline', {})
+    assert.match(senza.errore, /Database not found/, 'senza lingua: inglese')
+    const a: any = await w.request('registro.chiHaAperto', { url: 'example.it' })
+    assert.equal(a.ok, false)
+  })
+  const file = await creaDbFinto()
+  try {
+    fs.writeFileSync(file, 'questo non è un database sqlite, ma testo '.repeat(50))
+    await conWorker(file, async (w) => {
+      const r: any = await w.request('registro.timeline', { lingua: 'it' })
+      assert.equal(r.ok, false)
+      assert.match(r.errore, /illeggibile|non riuscita/)
+      const en: any = await w.request('registro.timeline', { lingua: 'en' })
+      assert.match(en.errore, /unreadable|Could not read/)
+    })
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+})
+
+test('input non validi: rifiutati con un messaggio', async () => {
+  const file = await creaDbFinto()
+  try {
+    await conWorker(file, async (w) => {
+      const a: any = await w.request('registro.timeline', { agente: 'x'.repeat(500) })
+      assert.equal(a.ok, false)
+      const b: any = await w.request('registro.chiHaAperto', { url: 'x'.repeat(3000) })
+      assert.equal(b.ok, false)
+    })
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+})
+
+test('la connessione è in sola lettura: una scrittura fallisce', async () => {
+  const file = await creaDbFinto()
+  const fs = await import(FS)
+  const prima = fs.readFileSync(file)
+  try {
+    const db = await main.apriDb(file)
+    assert.throws(() => db.exec("DELETE FROM azioni"))
+    assert.throws(() => db.exec("INSERT INTO sessioni (sessione) VALUES ('x')"))
+    db.close()
+    assert.ok(fs.readFileSync(file).equals(prima))
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+})
+
+test('tsLocale: fuso esplicito (legale e solare) o quello del computer', () => {
+  assert.equal(main.tsLocale('2026-12-09T08:59:20.362Z', 'Europe/Rome'), '2026-12-09 09:59:20')
+  assert.equal(main.tsLocale('2026-07-01T10:00:00.000Z', 'Europe/Rome'), '2026-07-01 12:00:00')
+  assert.equal(main.tsLocale('2026-12-09T08:59:20.362Z', 'America/New_York'), '2026-12-09 03:59:20')
+  assert.equal(main.tsLocale('2026-12-09T08:59:20.362Z', 'UTC'), '2026-12-09 08:59:20')
+  assert.match(main.tsLocale('2026-12-09T08:59:20.362Z'), /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/)
+  assert.equal(main.tsLocale(null), '?')
+  assert.equal(main.tsLocale('non-una-data'), 'non-una-data')
+})
+
+test('chiaveUrl: senza schema e senza barra finale', () => {
+  assert.equal(main.chiaveUrl(' https://x.it/a/ '), 'x.it/a')
+  assert.equal(main.chiaveUrl('x.it'), 'x.it')
+})
+
+test('leggiPrefissi: un percorso per riga o separato da virgola, senza vuoti né doppioni', () => {
+  assert.deepEqual(main.leggiPrefissi('/home/user/project\n /srv/repo ,/home/user/project,,'), ['/home/user/project', '/srv/repo'])
+  assert.deepEqual(main.leggiPrefissi(''), [])
+  assert.deepEqual(main.leggiPrefissi(undefined), [])
+  assert.equal(main.leggiPrefissi('x'.repeat(301)).length, 0)
+  assert.equal(main.leggiPrefissi(Array.from({ length: 50 }, (_, i) => `/p${i}`).join('\n')).length, 20)
+})
+
+test('i prefissi per il pannello: home dell\'utente e impostazione stripPrefixes', async () => {
+  const file = await creaDbFinto()
+  try {
+    const host = mockHost({ settings: { dbPath: file, stripPrefixes: '/home/user/project\n/srv/repo' } })
+    const worker = await mountWorker(main, { host })
+    try {
+      const r: any = await worker.request('registro.timeline', {})
+      assert.equal(r.ok, true)
+      assert.deepEqual(r.prefissi.rimuovi, ['/home/user/project', '/srv/repo'])
+      assert.equal(typeof r.prefissi.casa, 'string')
+      assert.ok(r.prefissi.casa.length > 1, 'la home non è vuota')
+      const a: any = await worker.request('registro.chiHaAperto', { url: 'example.it' })
+      assert.deepEqual(a.prefissi, r.prefissi)
+    } finally {
+      await worker.deactivate()
+    }
+    // senza l'impostazione: nessun prefisso da rimuovere
+    await conWorker(file, async (w) => {
+      const r: any = await w.request('registro.timeline', {})
+      assert.deepEqual(r.prefissi.rimuovi, [])
+    })
+  } finally {
+    await rimuoviDbFinto(file)
+  }
+})

@@ -1,0 +1,671 @@
+// Pannello «Registro azioni»: timeline delle ultime 24 ore e ricerca «chi ha aperto».
+// Sola lettura: tutto passa dal worker (src/worker.ts), che apre il database in sola lettura.
+// Nessun build step: Orca toglie i tipi e compila il JSX quando il pannello si carica.
+// Disegno: variante B «problemi in testa»: la timeline
+// apre sugli esiti diversi da ok, con i conteggi per esito sopra la lista.
+import {
+  atom,
+  Box,
+  Button,
+  Badge,
+  Callout,
+  CodeView,
+  EmptyState,
+  Field,
+  Heading,
+  IconButton,
+  KeyValue,
+  Input,
+  List,
+  ListItem,
+  plugin,
+  read,
+  Row,
+  Select,
+  set,
+  Skeleton,
+  Stack,
+  Tab,
+  Tabs,
+  Text,
+  env,
+  type PanelContext
+} from 'orca'
+import type { Azione, Errore, PrefissiPercorso, RigaApertura, RispostaApertura, RispostaTimeline } from './protocol'
+import { type Lingua, linguaDa, testi } from './testi'
+
+const TUTTI = '__tutti__'
+/** Viste della timeline: problemi (ogni esito non ok), tutte, oppure un esito preciso. */
+export const PROBLEMI = '__problemi__'
+export const TUTTE = '__tutte__'
+
+type StatoTimeline = RispostaTimeline | Errore | null
+type StatoApertura = (RispostaApertura & { url: string }) | Errore | null
+
+const timeline = atom<StatoTimeline>(null)
+const inCaricamento = atom(false)
+// Filtri e scheda restano fra un'apertura e l'altra del pannello (come nei template di Orca).
+const fAgente = atom('agente', TUTTI, { persist: 'plugin' })
+const fVista = atom('vista', PROBLEMI, { persist: 'plugin' })
+const scheda = atom('scheda', 'timeline', { persist: 'plugin' })
+const urlCercato = atom('')
+const aperture = atom<StatoApertura>(null)
+const inRicerca = atom(false)
+const caricatoAlle = atom('')
+/** Sezioni orarie richiuse (chiave del gruppo); si riaprono a ogni avvio. */
+const chiusi = atom<string[]>([])
+/** Dettaglio aperto: l'id della riga toccata e la risposta (null mentre arriva). */
+const dettaglio = atom<{ id: number; stato: Azione | Errore | null } | null>(null)
+let giroDettaglio = 0
+
+// Lingua dell'interfaccia: la dà Orca (`env.locale`, BCP-47). Si rilegge a ogni disegno e a ogni
+// richiesta; le funzioni di formattazione esportate prendono la lingua come ultimo parametro.
+let linguaCorrente: Lingua = 'en'
+
+function leggiLingua(): Lingua {
+  try {
+    linguaCorrente = linguaDa(env.locale)
+  } catch {
+    /* fuori da un pannello montato: resta l'ultima lingua letta */
+  }
+  return linguaCorrente
+}
+
+const T = () => testi(linguaCorrente)
+
+/** Prefissi di percorso letti dal worker (home e impostazione `stripPrefixes`), mai fissi qui. */
+let prefissiCorrenti: PrefissiPercorso | undefined
+
+// Ora del computer, presa quando la risposta arriva: niente confronto fra orologi diversi.
+function oraLocale(): string {
+  return new Date().toLocaleTimeString(T().localeOra, { hour: '2-digit', minute: '2-digit' })
+}
+
+const OGNI_MS = 5 * 60 * 1000
+
+// Una risposta vecchia non deve sovrascrivere una più recente.
+let giro = 0
+let giroApertura = 0
+
+function messaggioErrore(e: unknown): Errore {
+  const m = e instanceof Error ? e.message : String(e)
+  return { ok: false, errore: T().workerNonRisponde(m) }
+}
+
+export async function carica(): Promise<void> {
+  const mio = ++giro
+  leggiLingua()
+  set(inCaricamento, true)
+  const agente = read(fAgente)
+  const vista = read(fVista)
+  let risposta: StatoTimeline
+  try {
+    // Niente chiavi `undefined`: l'input di una richiesta è JSON.
+    const input: { agente?: string; esito?: string; soloProblemi?: boolean; lingua: Lingua } = { lingua: linguaCorrente }
+    if (agente !== TUTTI) input.agente = agente
+    if (vista === PROBLEMI) input.soloProblemi = true
+    else if (vista !== TUTTE) input.esito = vista
+    risposta = await plugin.request('registro.timeline', input)
+  } catch (e) {
+    risposta = messaggioErrore(e)
+  }
+  if (mio !== giro) return
+  if (risposta.ok && risposta.prefissi) prefissiCorrenti = risposta.prefissi
+  set(timeline, risposta)
+  set(caricatoAlle, oraLocale())
+  set(inCaricamento, false)
+}
+
+export async function cerca(): Promise<void> {
+  const url = read(urlCercato).trim()
+  const mio = ++giroApertura
+  leggiLingua()
+  if (!url) {
+    set(aperture, null)
+    set(inRicerca, false)
+    return
+  }
+  set(inRicerca, true)
+  let risposta: StatoApertura
+  try {
+    const r = await plugin.request('registro.chiHaAperto', { url, lingua: linguaCorrente })
+    if (r.ok && r.prefissi) prefissiCorrenti = r.prefissi
+    risposta = r.ok ? { ok: true, righe: r.righe, troncato: r.troncato === true, parziale: r.parziale === true, url } : r
+  } catch (e) {
+    risposta = messaggioErrore(e)
+  }
+  if (mio !== giroApertura) return
+  set(aperture, risposta)
+  set(inRicerca, false)
+}
+
+export async function apri(id: number): Promise<void> {
+  const mio = ++giroDettaglio
+  leggiLingua()
+  set(dettaglio, { id, stato: null })
+  let stato: Azione | Errore
+  try {
+    const r = await plugin.request('registro.azione', { id, lingua: linguaCorrente })
+    stato = r.ok ? r.azione : r
+  } catch (e) {
+    stato = messaggioErrore(e)
+  }
+  if (mio !== giroDettaglio) return
+  set(dettaglio, { id, stato })
+}
+
+function chiudi(): void {
+  giroDettaglio++
+  set(dettaglio, null)
+}
+
+/** Gira una volta prima del primo render. */
+export function setup(ctx: PanelContext): () => void {
+  leggiLingua()
+  void carica()
+  // Ricarica ogni 5 minuti, solo se il pannello è visibile.
+  const id = setInterval(() => {
+    if (read(ctx.visible)) void carica()
+  }, OGNI_MS)
+  return () => clearInterval(id)
+}
+
+function scegliVista(v: string): void {
+  set(fVista, v)
+  void carica()
+}
+
+// ---------- formattazione (esportata per i test) ----------
+
+/** Una riga sola, al massimo `n` caratteri. */
+export function breve(s: string, n: number): string {
+  const piatto = s.replace(/\r/g, '').replace(/\n/g, ' ⏎ ')
+  return piatto.length > n ? piatto.slice(0, n) + '…' : piatto
+}
+
+/** Un percorso con la barra finale, per toglierlo da un testo senza spezzare un nome a metà. */
+const conBarra = (p: string): string => (p.endsWith('/') ? p : p + '/')
+const regexEscape = (p: string): string => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * Toglie i prefissi lunghi che rendono uguali righe diverse. Quali: le cartelle dell'impostazione
+ * `stripPrefixes` (spariscono), la cartella dell'app Orca (sparisce) e la home dell'utente (diventa `~`),
+ * come le ha lette il worker. Senza `prefissi` resta solo la cartella di Orca.
+ */
+export function senzaPrefissi(s: string, prefissi: PrefissiPercorso | undefined = prefissiCorrenti): string {
+  let out = s
+  for (const p of prefissi?.rimuovi ?? []) {
+    if (p) out = out.replace(new RegExp(regexEscape(conBarra(p)), 'g'), '')
+  }
+  out = out.replace(/\/Applications\/Orca\.app\/Contents\/Resources\/bin\//g, '')
+  const casa = prefissi?.casa?.replace(/\/+$/, '')
+  if (casa) out = out.replace(new RegExp(regexEscape(casa) + '(?=/|\\s|$)', 'g'), '~')
+  return out
+}
+
+/** `orca/claude-subagent:Explore` -> `Explore · subagent, Orca`; `claude:cli` -> `claude · cli`. */
+export function agenteBreve(a: string): string {
+  let resto = a
+  let daOrca = false
+  if (resto.startsWith('orca/')) {
+    daOrca = true
+    resto = resto.slice(5)
+  }
+  const due = resto.indexOf(':')
+  const tipo = due < 0 ? resto : resto.slice(0, due)
+  const nome = due < 0 ? '' : resto.slice(due + 1)
+  let principale = tipo
+  const note: string[] = []
+  if (tipo === 'claude-subagent' && nome) {
+    principale = nome
+    note.push('subagent')
+  } else if (nome) {
+    note.push(nome)
+  }
+  if (daOrca && !note.some((x) => x.toLowerCase() === 'orca')) note.push('Orca')
+  return note.length ? `${principale} · ${note.join(', ')}` : principale
+}
+
+/** Prefisso del giorno: vuoto per oggi, `ieri ` / `yesterday ` o `GG/MM` / `MM/DD`; null se la data non si legge. */
+function giorno(data: string, oggi: string, l: Lingua): string | null {
+  if (!oggi || !/^\d{4}-\d\d-\d\d$/.test(data)) return null
+  if (data === oggi) return ''
+  const ieri = new Date(Date.parse(oggi + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10)
+  return data === ieri ? testi(l).ieri : testi(l).giornoMese(data.slice(8, 10), data.slice(5, 7))
+}
+
+/** `AAAA-MM-GG HH:MM:SS` -> `HH:MM:SS` se è oggi, `ieri HH:MM` o `GG/MM HH:MM` altrimenti. */
+export function ora(tsLocale: string, oggi: string, l: Lingua = linguaCorrente): string {
+  const g = giorno(tsLocale.slice(0, 10), oggi, l)
+  if (g === null) return tsLocale
+  return g === '' ? tsLocale.slice(11) : g + tsLocale.slice(11, 16)
+}
+
+/** Intestazione del gruppo orario: `12:00`, `ieri 23:00`. */
+function oraGruppo(tsLocale: string, oggi: string, l: Lingua): string {
+  const g = giorno(tsLocale.slice(0, 10), oggi, l)
+  return g === null ? tsLocale.slice(0, 13) : `${g}${tsLocale.slice(11, 13)}:00`
+}
+
+const migliaia = (n: number, l: Lingua = linguaCorrente) => n.toLocaleString(testi(l).localeNumeri)
+
+type Gruppo = { chiave: string; titolo: string; righe: RispostaTimeline['righe'] }
+
+export function gruppiPerOra(r: RispostaTimeline, l: Lingua = linguaCorrente): Gruppo[] {
+  const out: Gruppo[] = []
+  for (const x of r.righe) {
+    const chiave = x.ts_locale.slice(0, 13)
+    let g = out[out.length - 1]
+    if (!g || g.chiave !== chiave) {
+      g = { chiave, titolo: oraGruppo(x.ts_locale, r.oggi, l), righe: [] }
+      out.push(g)
+    }
+    g.righe.push(x)
+  }
+  return out
+}
+
+// ---------- pezzi del pannello ----------
+
+/** Icona per famiglia di agente: il kit di Orca non dà colori liberi, le icone sì. */
+export function iconaAgente(a: string): 'bot' | 'agent' | 'code' | 'calendar' | 'activity' {
+  const resto = a.startsWith('orca/') ? a.slice(5) : a
+  if (resto.startsWith('claude-subagent')) return 'agent'
+  if (resto.startsWith('claude-job') || resto.includes('job')) return 'calendar'
+  if (resto.startsWith('codex')) return 'code'
+  if (resto.startsWith('claude')) return 'bot'
+  return 'activity'
+}
+
+/** Titolo della riga, come nel pannello nativo: cosa è successo (esito in testa se non è ok). */
+export function cosa(esito: string, strumento: string, bersaglio: string, url: string): string {
+  const testa = esito === 'ok' ? '' : `${esito || 'senza-esito'} · `
+  const oggetto = breve(senzaPrefissi(bersaglio || url), 140)
+  return `${testa}${strumento}${oggetto ? `: ${oggetto}` : ''}`
+}
+
+/** Riga sotto: chi e quando. */
+export function chiQuando(agente: string, tsLocale: string, oggi: string, l: Lingua = linguaCorrente): string {
+  return `${agenteBreve(agente)} · ${ora(tsLocale, oggi, l)}`
+}
+
+function RigaTimeline(props: { x: RispostaTimeline['righe'][number]; oggi: string }) {
+  const x = props.x
+  const url = x.bersaglio && x.url ? ` · ${breve(senzaPrefissi(x.url), 90)}` : ''
+  return (
+    <ListItem
+      key={`t${x.id}`}
+      icon={iconaAgente(x.agente)}
+      title={cosa(x.esito, x.strumento, x.bersaglio, x.url)}
+      description={chiQuando(x.agente, x.ts_locale, props.oggi) + url}
+      onPress={() => void apri(x.id)}
+    />
+  )
+}
+
+/** Riga di conteggio, come «40 sessioni» del pannello nativo: niente riquadri. */
+function Riepilogo(props: { t: RispostaTimeline }) {
+  const c = props.t.conteggi
+  const tutte = Object.values(c).reduce((a, b) => a + b, 0)
+  const problemi = tutte - (c.ok ?? 0)
+  const agenti = props.t.agenti.length
+  return (
+    <Row gap="xs" wrap align="center">
+      <Text weight="semibold" tone={problemi > 0 ? 'danger' : undefined}>
+        {T().problema(String(problemi === 1 ? 1 : migliaia(problemi)))}
+      </Text>
+      <Text muted size="sm">
+        {T().suAzioni(migliaia(props.t.totaleFinestra), agenti)}
+      </Text>
+    </Row>
+  )
+}
+
+/** Selettore della vista: Problemi, Tutte, poi un esito non ok alla volta, dal più frequente. */
+/** Colore di ogni vista (scelta dell'autore): il kit ha solo cinque toni, niente viola né celeste. */
+export function tonoVista(v: string): 'danger' | 'success' | 'warning' | 'accent' | 'neutral' {
+  if (v === PROBLEMI) return 'danger'
+  if (v === TUTTE) return 'success'
+  if (v === 'errore') return 'warning'
+  if (v === 'senza-esito') return 'accent'
+  return 'neutral'
+}
+
+function Viste(props: { t: RispostaTimeline }) {
+  const c = props.t.conteggi
+  const vista = read(fVista)
+  const tutte = Object.values(c).reduce((a, b) => a + b, 0)
+  const esiti = Object.keys(c)
+    .filter((k) => k !== 'ok')
+    .sort((a, b) => c[b] - c[a] || a.localeCompare(b))
+  // Un esito scelto che nella finestra non c'è più resta visibile, a zero.
+  if (vista !== PROBLEMI && vista !== TUTTE && !esiti.includes(vista)) esiti.push(vista)
+  const options = [
+    { value: PROBLEMI, label: T().vistaProblemi(migliaia(tutte - (c.ok ?? 0))) },
+    { value: TUTTE, label: T().vistaTutte(migliaia(tutte)) },
+    ...esiti.map((e) => ({ value: e, label: `${e} ${migliaia(c[e] ?? 0)}` }))
+  ]
+  // Segmenti affiancati come «Spazio di lavoro · Progetto · Tutti» della cronologia nativa di Orca:
+  // il kit non ha un controllo a segmenti, quindi pulsanti dentro una cornice. Il colore: un pulsante
+  // lo mostra solo pieno (il segmento scelto); gli altri stanno su una cornice tinta del loro tono.
+  return (
+    <Box border radius="md" padding="xs" direction="row" gap="xs" wrap>
+      {options.map((o) => (
+        <Box key={`v-${o.value}`} background={o.value === vista ? "none" : tonoVista(o.value)} radius="md">
+          <Button
+            key={`v-${o.value}`}
+            variant={o.value === vista ? 'solid' : 'ghost'}
+            tone={tonoVista(o.value)}
+            size="sm"
+            onPress={() => scegliVista(o.value)}
+          >
+            {o.label}
+          </Button>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+function opzioniAgente(valori: string[], scelto: string) {
+  // Il filtro attivo resta nell'elenco anche se nella finestra non c'è più nulla.
+  const elenco = scelto !== TUTTI && !valori.includes(scelto) ? [...valori, scelto] : valori
+  return [
+    { value: TUTTI, label: T().tuttiAgenti },
+    ...elenco.slice(0, 400).map((v) => ({ value: v, label: agenteBreve(v) }))
+  ]
+}
+
+function Vuoto(props: { t: RispostaTimeline }) {
+  const vista = read(fVista)
+  const agente = read(fAgente)
+  const tutte = Object.values(props.t.conteggi).reduce((a, b) => a + b, 0)
+  if (props.t.totaleFinestra === 0) {
+    return <EmptyState icon="activity" title={T().vuotoTitolo} description={T().vuotoDescrizione} />
+  }
+  if (vista === PROBLEMI && tutte > 0) {
+    return (
+      <EmptyState
+        icon="check"
+        title={T().nessunProblemaTitolo}
+        description={T().nessunProblemaDescrizione(migliaia(tutte), agente !== TUTTI)}
+      >
+        <Button size="sm" variant="outline" onPress={() => scegliVista(TUTTE)}>
+          {T().mostraTutte}
+        </Button>
+      </EmptyState>
+    )
+  }
+  return (
+    <EmptyState icon="filter" title={T().nessunaConFiltriTitolo} description={T().nessunaConFiltriDescrizione}>
+      <Button
+        size="sm"
+        variant="outline"
+        onPress={() => {
+          set(fAgente, TUTTI)
+          scegliVista(TUTTE)
+        }}
+      >
+        {T().togliFiltri}
+      </Button>
+    </EmptyState>
+  )
+}
+
+function ErroreRegistro(props: { titolo: string; errore: string; riprova: () => void }) {
+  return (
+    <Callout tone="danger" title={props.titolo}>
+      <Stack gap="xs">
+        <Text>{props.errore}</Text>
+        <Text muted size="xs">{T().percorsoDb}</Text>
+        <Row>
+          <Button size="sm" variant="outline" icon="refresh" onPress={props.riprova}>
+            {T().riprova}
+          </Button>
+        </Row>
+      </Stack>
+    </Callout>
+  )
+}
+
+function BloccoTimeline() {
+  const t = read(timeline)
+  if (t === null) return <Skeleton lines={4} label={T().caricamentoTimeline} />
+  if (!t.ok) return ErroreRegistro({ titolo: T().registroNonLeggibile, errore: t.errore, riprova: () => void carica() })
+  const mostrate = t.righe.length
+  const gruppi = gruppiPerOra(t)
+  return (
+    <Stack gap="sm">
+      {Riepilogo({ t })}
+      {Viste({ t })}
+      <Select
+        label={T().agente}
+        labelHidden
+        value={read(fAgente)}
+        options={opzioniAgente(t.agenti, read(fAgente))}
+        onChange={(v) => {
+          set(fAgente, v)
+          void carica()
+        }}
+      />
+      <Text muted size="xs">
+        {T().aggiornatoAlle(read(caricatoAlle))}
+        {t.totale > mostrate ? T().mostrateLe(mostrate, migliaia(t.totale)) : ''}
+      </Text>
+      {read(inCaricamento) && <Skeleton lines={1} label={T().aggiornamentoInCorso} />}
+      {mostrate === 0 ? (
+        Vuoto({ t })
+      ) : (
+        <Box maxHeight={560} scroll="y">
+          <Stack gap="xs">
+            {gruppi.map((g) => {
+              const chiave = String(g.chiave)
+              const chiuso = read(chiusi).includes(chiave)
+              return (
+                <Stack key={`g${chiave}`} gap="xs">
+                  {/* Banda come le sezioni della cronologia nativa di Orca: ora, numero, freccia. */}
+                  <Box
+                    direction="row"
+                    justify="between"
+                    align="center"
+                    background="muted"
+                    paddingX="sm"
+                    paddingY="xs"
+                  >
+                    <Text weight="semibold">{g.titolo}</Text>
+                    <Row gap="xs" align="center">
+                      <Badge>{String(g.righe.length)}</Badge>
+                      <IconButton
+                        icon={chiuso ? 'next' : 'expand'}
+                        label={chiuso ? T().apriSezione(g.titolo) : T().chiudiSezione(g.titolo)}
+                        variant="ghost"
+                        size="sm"
+                        onPress={() =>
+                          set(chiusi, chiuso ? read(chiusi).filter((c) => c !== chiave) : [...read(chiusi), chiave])
+                        }
+                      />
+                    </Row>
+                  </Box>
+                  {!chiuso && (
+                    <List label={T().azioniSezione(g.titolo)}>
+                      {g.righe.map((x) => RigaTimeline({ x, oggi: t.oggi }))}
+                    </List>
+                  )}
+                </Stack>
+              )
+            })}
+          </Stack>
+        </Box>
+      )}
+    </Stack>
+  )
+}
+
+function RigaAperta(props: { x: RigaApertura; oggi: string }) {
+  const x = props.x
+  const prov = x.prov_tipo
+    ? breve(T().provenienza(x.prov_tipo, x.prov_descr, x.prov_ts_locale ? ora(x.prov_ts_locale, props.oggi) : ''), 160)
+    : T().nessunaProvenienza
+  return (
+    <ListItem
+      key={`a${x.id}`}
+      icon={iconaAgente(x.agente)}
+      title={cosa(x.esito, x.strumento, '', x.url)}
+      description={`${chiQuando(x.agente, x.ts_locale, props.oggi)} · ${prov}`}
+      onPress={() => void apri(x.id)}
+    />
+  )
+}
+
+function BloccoAperture() {
+  const a = read(aperture)
+  const t = read(timeline)
+  const oggi = t && t.ok ? t.oggi : ''
+  let risultato
+  if (read(inRicerca)) risultato = <Skeleton lines={2} label={T().chiRicercaInCorso} />
+  else if (a === null)
+    risultato = <EmptyState icon="search" title={T().chiTitolo} description={T().chiDescrizione} />
+  else if (!a.ok) risultato = ErroreRegistro({ titolo: T().ricercaNonRiuscita, errore: a.errore, riprova: () => void cerca() })
+  else if (a.righe.length === 0)
+    risultato = (
+      <EmptyState icon="search" title={T().chiNessuna} description={a.parziale ? `${a.url}. ${T().chiParziale}` : a.url} />
+    )
+  else
+    risultato = (
+      <Stack gap="sm">
+        <Text muted size="xs">
+          {a.troncato
+            ? T().chiTroncato(a.righe.length)
+            : a.righe.length === 1
+              ? T().chiUna
+              : T().chiPiu(a.righe.length)}
+          {a.parziale ? ` ${T().chiParziale}` : ''}
+        </Text>
+        <Box maxHeight={560} scroll="y">
+          <List label={T().chiListaLabel}>
+            {a.righe.map((x) => RigaAperta({ x, oggi }))}
+          </List>
+        </Box>
+      </Stack>
+    )
+  return (
+    <Stack gap="sm">
+      <Field label={T().chiCampoUrl} description={T().chiCampoDescrizione}>
+        <Row gap="xs">
+          <Input
+            label={T().chiCampoLabel}
+            labelHidden
+            type="search"
+            placeholder={T().chiPlaceholder}
+            defaultValue={read(urlCercato)}
+            maxLength={500}
+            onChange={(v) => set(urlCercato, v)}
+            onSubmit={(v) => {
+              set(urlCercato, v)
+              void cerca()
+            }}
+          />
+          <Button icon="search" variant="solid" onPress={() => void cerca()}>
+            {T().chiCerca}
+          </Button>
+        </Row>
+      </Field>
+      {risultato}
+    </Stack>
+  )
+}
+
+function Dettaglio() {
+  const d = read(dettaglio)
+  if (!d) return null
+  const indietro = (
+    <Row>
+      <Button size="sm" variant="ghost" onPress={chiudi}>
+        {T().indietro}
+      </Button>
+    </Row>
+  )
+  if (d.stato === null)
+    return (
+      <Stack gap="sm">
+        {indietro}
+        <Skeleton lines={5} label={T().caricamentoAzione} />
+      </Stack>
+    )
+  if ('ok' in d.stato)
+    return (
+      <Stack gap="sm">
+        {indietro}
+        {ErroreRegistro({ titolo: T().azioneNonLeggibile, errore: d.stato.errore, riprova: () => void apri(d.id) })}
+      </Stack>
+    )
+  const a = d.stato
+  const tono = a.esito === 'errore' ? ('danger' as const) : a.esito === 'negato' ? ('warning' as const) : undefined
+  return (
+    <Stack gap="md">
+      {indietro}
+      <Heading level={3}>{`${a.strumento || T().azione} · ${a.esito || 'senza-esito'}`}</Heading>
+      <KeyValue
+        label={T().datiAzione}
+        items={[
+          { label: T().esito, value: a.esito || 'senza-esito', tone: tono },
+          { label: T().quando, value: T().quandoLocale(a.ts_locale) },
+          { label: T().agenteEtichetta, value: a.agente },
+          { label: T().sessione, value: a.titolo || a.sessione || T().nonRegistrata },
+          { label: T().runtime, value: a.runtime || T().nonRegistrato },
+          { label: T().strumento, value: a.strumento }
+        ]}
+      />
+      {a.bersaglio ? (
+        <Stack gap="xs">
+          <Text size="sm" weight="semibold">{T().comandoOBersaglio}</Text>
+          <CodeView label={T().comandoOBersaglioIntero} code={a.bersaglio} wrap maxHeight="lg" />
+          {a.bersaglioTagliato && <Text muted size="xs">{T().primiCaratteri(migliaia(20000))}</Text>}
+        </Stack>
+      ) : null}
+      {a.url || a.urls.length > 0 ? (
+        <Stack gap="xs">
+          <Text size="sm" weight="semibold">{T().urlEtichetta}</Text>
+          {a.url && !a.urls.some((u) => u.url === a.url) ? <Text>{a.url}</Text> : null}
+          {a.urls.map((u, i) => (
+            <Stack key={`u${i}`} gap="none">
+              <Text>{u.url}</Text>
+              <Text muted size="xs">
+                {u.prov_tipo ? T().provenienza(u.prov_tipo, u.prov_descr, u.prov_ts_locale) : T().nessunaProvenienza}
+              </Text>
+            </Stack>
+          ))}
+        </Stack>
+      ) : null}
+      <Text muted size="xs">{T().notaMascherati}</Text>
+    </Stack>
+  )
+}
+
+export default function Panel() {
+  leggiLingua()
+  return (
+    <Stack gap="sm">
+      <Row justify="between" align="center">
+        <Stack gap="none">
+          <Heading>{T().titolo}</Heading>
+          <Text size="xs" muted>
+            {T().sottotitolo}
+          </Text>
+        </Stack>
+        <IconButton icon="refresh" label={T().aggiorna} variant="ghost" size="sm" onPress={() => void carica()} />
+      </Row>
+      <Tabs label={T().schedeViste} value={read(scheda)} onChange={(v) => {
+          chiudi()
+          set(scheda, v)
+        }}>
+        <Tab value="timeline" label={T().schedaTimeline}>
+          {read(dettaglio) ? Dettaglio() : BloccoTimeline()}
+        </Tab>
+        <Tab value="aperture" label={T().schedaApertura}>
+          {read(dettaglio) ? Dettaglio() : BloccoAperture()}
+        </Tab>
+      </Tabs>
+    </Stack>
+  )
+}

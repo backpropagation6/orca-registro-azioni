@@ -1,0 +1,49 @@
+{
+  "manifestVersion": 2,
+  "id": "orca-registro-azioni",
+  "name": "Action registry",
+  "version": "0.1.0",
+  "description": "Read-only timeline of the actions your coding agents took (last 24 hours), and who opened a given URL.",
+  "license": "MIT",
+  "repository": "https://github.com/backpropagation6/orca-registro-azioni",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "orca-registro-azioni",
+        "title": "Action registry",
+        "icon": "activity",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "settings": [
+      {
+        "key": "dbPath",
+        "title": "Database path",
+        "description": "SQLite file of the action registry, opened read-only. ~ is your home folder.",
+        "type": "string",
+        "default": "~/.local/state/registro-azioni/azioni.db",
+        "maxLength": 500
+      },
+      {
+        "key": "stripPrefixes",
+        "title": "Path prefixes to hide",
+        "description": "Folders removed from the start of paths shown in the panel (one per line or comma separated), for example a project folder. Your home folder is always shortened to ~.",
+        "type": "string",
+        "default": "",
+        "maxLength": 2000
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    }
+  ]
+}

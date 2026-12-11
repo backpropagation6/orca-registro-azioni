@@ -1,0 +1,411 @@
+// Worker del plugin: legge il registro azioni in SOLA LETTURA e risponde al pannello.
+//
+// Accesso: nessuna capability oltre a `settings:own` (il percorso del database). Il database
+// si apre con `node:sqlite` in `readOnly` più `PRAGMA query_only`; non si lancia nessun processo,
+// non c'è rete, non si scrive nulla. Le query sono la copia, in TypeScript, di quelle di
+// collector/ingest.py (lo schema del database): se lì cambia lo schema, va aggiornato anche qui.
+import type { OrcaWorkerApi } from 'orca/worker'
+import type { Azione, Errore, PrefissiPercorso, Riga, RigaApertura, RispostaTimeline } from './protocol'
+import { type Lingua, linguaDa, linguaValida, testi } from './testi'
+
+export const DB_PREDEFINITO = '~/.local/state/registro-azioni/azioni.db'
+export const LIMITE_RIGHE = 200
+export const FINESTRA_MS = 24 * 3600 * 1000
+const MAX_FILTRO = 200
+const MAX_URL = 2000
+const MAX_APERTURE = 50
+export const MAX_BERSAGLIO = 20000
+/** Come il pannello chiama un esito vuoto o assente nei conteggi. */
+export const SENZA_ESITO = 'senza-esito'
+
+// Specificatori in variabile: niente tipi di Node nel progetto, e il modulo si carica solo qui.
+const MOD_SQLITE = 'node:sqlite'
+const MOD_FS = 'node:fs'
+const MOD_OS = 'node:os'
+
+interface Stmt {
+  all(...params: unknown[]): Record<string, unknown>[]
+  get(...params: unknown[]): Record<string, unknown> | undefined
+}
+export interface Db {
+  prepare(sql: string): Stmt
+  exec(sql: string): void
+  close(): void
+}
+
+/** Lingua dei messaggi quando il pannello non ne manda una (richiesta diretta, senza interfaccia). */
+const LINGUA_PREDEFINITA: Lingua = linguaDa(undefined)
+const MAX_PREFISSI = 20
+const MAX_LUNGHEZZA_PREFISSO = 300
+
+/** Errore con un messaggio già leggibile per chi guarda il pannello. */
+class ErroreRegistro extends Error {}
+
+function msg(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+async function espandi(percorso: string): Promise<string> {
+  if (percorso === '~' || percorso.startsWith('~/')) {
+    const os = await import(MOD_OS)
+    return os.homedir() + percorso.slice(1)
+  }
+  return percorso
+}
+
+export async function apriDb(percorsoImpostato: string, lingua: Lingua = LINGUA_PREDEFINITA): Promise<Db> {
+  const T = testi(lingua)
+  const percorso = await espandi(percorsoImpostato)
+  const fs = await import(MOD_FS)
+  if (!fs.existsSync(percorso)) {
+    throw new ErroreRegistro(T.dbAssente(percorso))
+  }
+  let sqlite: { DatabaseSync: new (p: string, o: object) => Db }
+  try {
+    sqlite = await import(MOD_SQLITE)
+  } catch (e) {
+    throw new ErroreRegistro(T.sqliteNonDisponibile(msg(e)))
+  }
+  try {
+    const db = new sqlite.DatabaseSync(percorso, { readOnly: true, timeout: 5000 })
+    db.exec('PRAGMA query_only = ON')
+    return db
+  } catch (e) {
+    throw new ErroreRegistro(T.dbIllegibile(percorso, msg(e)))
+  }
+}
+
+// `sv-SE` dà `AAAA-MM-GG HH:MM:SS`. Senza `timeZone` vale il fuso del computer; un fuso esplicito
+// serve ai test. Un formattatore per fuso, creato alla prima richiesta.
+const FORMATI_ORA = new Map<string, Intl.DateTimeFormat>()
+
+function formatoOra(fuso: string | undefined): Intl.DateTimeFormat {
+  const chiave = fuso ?? ''
+  let f = FORMATI_ORA.get(chiave)
+  if (!f) {
+    f = new Intl.DateTimeFormat('sv-SE', {
+      ...(fuso ? { timeZone: fuso } : {}),
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23'
+    })
+    FORMATI_ORA.set(chiave, f)
+  }
+  return f
+}
+
+/** UTC ISO -> ora locale `AAAA-MM-GG HH:MM:SS` (fuso del computer o `fuso`, senza offset). */
+export function tsLocale(ts: unknown, fuso?: string): string {
+  if (typeof ts !== 'string' || !ts) return '?'
+  const d = new Date(ts)
+  return Number.isNaN(d.getTime()) ? ts : formatoOra(fuso).format(d)
+}
+
+/** Forma di confronto: senza schema e senza `/` finale (come chiave_url di collector/lib/bersaglio.py). */
+export function chiaveUrl(u: string): string {
+  return u
+    .trim()
+    .replace(/^[A-Za-z][A-Za-z0-9+.-]{0,20}:\/\//, '')
+    .replace(/\/+$/, '')
+}
+
+function likeEscape(s: string): string {
+  return '%' + s.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_') + '%'
+}
+
+function regexEscape(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+const testo = (v: unknown): string => (v === null || v === undefined ? '' : String(v))
+
+export function timeline(
+  db: Db,
+  filtri: { agente?: string; esito?: string; soloProblemi?: boolean },
+  adesso: Date = new Date(),
+  fuso?: string
+): RispostaTimeline {
+  const da = new Date(adesso.getTime() - FINESTRA_MS).toISOString()
+  const agenti = db
+    .prepare(
+      `SELECT agente AS v, COUNT(*) AS n FROM azioni WHERE ts >= ? AND agente IS NOT NULL AND agente <> '' GROUP BY agente ORDER BY agente`
+    )
+    .all(da)
+  const esiti = db
+    .prepare(
+      `SELECT esito AS v, COUNT(*) AS n FROM azioni WHERE ts >= ? AND esito IS NOT NULL AND esito <> '' GROUP BY esito ORDER BY esito`
+    )
+    .all(da)
+  const totaleFinestra = Number(
+    db.prepare('SELECT COUNT(*) AS n FROM azioni WHERE ts >= ?').get(da)?.n ?? 0
+  )
+
+  const w = ['ts >= ?']
+  const p: unknown[] = [da]
+  if (filtri.agente) {
+    w.push('agente = ?')
+    p.push(filtri.agente)
+  }
+  // Conteggi per esito con il solo filtro agente: i pulsanti del pannello li mostrano.
+  const conteggi: Record<string, number> = {}
+  for (const r of db
+    .prepare(`SELECT COALESCE(NULLIF(esito, ''), '${SENZA_ESITO}') AS v, COUNT(*) AS n FROM azioni WHERE ${w.join(' AND ')} GROUP BY 1`)
+    .all(...p)) {
+    conteggi[testo(r.v)] = Number(r.n)
+  }
+  // «Problemi»: ogni esito diverso da ok, anche vuoto o assente.
+  if (filtri.soloProblemi) w.push(`(esito IS NULL OR esito <> 'ok')`)
+  if (filtri.esito === SENZA_ESITO) {
+    // Il pulsante «senza-esito» del pannello raccoglie anche gli esiti vuoti o assenti.
+    w.push(`(esito IS NULL OR esito = '' OR esito = ?)`)
+    p.push(SENZA_ESITO)
+  } else if (filtri.esito) {
+    w.push('esito = ?')
+    p.push(filtri.esito)
+  }
+  const where = w.join(' AND ')
+  const totale = Number(db.prepare(`SELECT COUNT(*) AS n FROM azioni WHERE ${where}`).get(...p)?.n ?? 0)
+  const righe: Riga[] = db
+    .prepare(
+      `SELECT id, ts, agente, strumento, substr(bersaglio,1,160) AS bersaglio, url, esito
+       FROM azioni WHERE ${where} ORDER BY ts DESC, id DESC LIMIT ?`
+    )
+    .all(...p, LIMITE_RIGHE)
+    .map((r) => ({
+      id: Number(r.id),
+      ts: testo(r.ts),
+      ts_locale: tsLocale(r.ts, fuso),
+      agente: testo(r.agente),
+      strumento: testo(r.strumento),
+      bersaglio: testo(r.bersaglio),
+      url: testo(r.url),
+      esito: testo(r.esito)
+    }))
+  return {
+    ok: true,
+    righe,
+    totale,
+    totaleFinestra,
+    limite: LIMITE_RIGHE,
+    agenti: agenti.map((r) => testo(r.v)),
+    esiti: esiti.map((r) => testo(r.v)),
+    conteggi,
+    oggi: tsLocale(adesso.toISOString(), fuso).slice(0, 10),
+    da,
+    generatoAl: adesso.toISOString()
+  }
+}
+
+/**
+ * Azioni che hanno aperto `url`, dalla più recente. Stessa regola della ricerca per URL del registro:
+ * senza schema e senza `/` finale; vale per un sottodominio e per l'URL con query o percorso in
+ * più, non per un prefisso a metà parola. NON applica la maschera dei segreti al
+ * testo cercato: un URL con token non combacia con quello mascherato salvato nel registro.
+ */
+/** Lavoro massimo di una ricerca: azioni esaminate per finestra e numero di finestre (50.000 azioni in tutto). */
+export const LIMITI_RICERCA = { finestra: 2000, finestreMax: 25 }
+
+export function chiHaAperto(
+  db: Db,
+  url: string,
+  limiti: { finestra: number; finestreMax: number } = LIMITI_RICERCA
+): { righe: RigaApertura[]; troncato: boolean; parziale: boolean } {
+  const k = chiaveUrl(url)
+  if (!k) return { righe: [], troncato: false, parziale: false }
+  const confine = new RegExp('^(?:[A-Za-z0-9-]+\\.)*' + regexEscape(k) + '(?:[/?#].*)?$', 's')
+  const colonne = db.prepare('PRAGMA table_info(azioni_url)').all()
+  const haEsito = colonne.some((c) => c.name === 'esito')
+  const esitoUrl = haEsito ? 'COALESCE(u.esito, ?)' : '?'
+  const like = likeEscape(k)
+  // Il lavoro è limitato in due modi. (1) Paginazione per chiave su (ts, id): ogni finestra riparte dal
+  // punto dove è finita la precedente, cercandolo nell'indice su ts, e non rilegge mai righe già viste.
+  // (2) Un budget: al massimo `finestra` azioni per finestra e `finestreMax` finestre; finito il budget
+  // si restituisce quanto trovato con `parziale: true` (le azioni più vecchie non sono state esaminate).
+  // L'ordine è ts decrescente con i NULL in fondo (come SQLite): prima la fase con ts, poi quella senza.
+  const finestra = (cond: string) =>
+    db.prepare(
+      `SELECT a.id, a.chiave, a.ts, a.agente, a.strumento, a.esito AS esito_azione, a.sessione,
+              EXISTS (SELECT 1 FROM azioni_url u WHERE u.chiave = a.chiave AND u.url LIKE ? ESCAPE '\\') AS m
+       FROM azioni a WHERE ${cond} ORDER BY a.ts DESC, a.id DESC LIMIT ?`
+    )
+  const conTs = finestra('a.ts <= ? AND (a.ts < ? OR a.id < ?)')
+  const senzaTs = finestra('a.ts IS NULL AND a.id < ?')
+  const titolo = db.prepare('SELECT titolo FROM sessioni WHERE sessione = ?')
+  const urlsDi = db.prepare(
+    `SELECT u.url, ${esitoUrl} AS esito, u.prov_tipo, u.prov_descr, u.prov_ts
+     FROM azioni_url u WHERE u.chiave = ? AND u.url LIKE ? ESCAPE '\\' ORDER BY u.rowid`
+  )
+  const out: RigaApertura[] = []
+  let fase: 'ts' | 'null' = 'ts'
+  let ts = '\uffff'
+  let id = Number.MAX_SAFE_INTEGER
+  for (let n = 0; n < limiti.finestreMax; n++) {
+    const righe: Record<string, unknown>[] =
+      fase === 'ts' ? conTs.all(like, ts, ts, id, limiti.finestra) : senzaTs.all(like, id, limiti.finestra)
+    for (const r of righe) {
+      if (!r.m) continue
+      const u = urlsDi.all(r.esito_azione ?? null, r.chiave, like).find((x) => confine.test(chiaveUrl(testo(x.url))))
+      if (!u) continue
+      // una in più del limite dice che ce ne sono altre (R7): non si mostra, si segnala
+      if (out.length >= MAX_APERTURE) return { righe: out, troncato: true, parziale: false }
+      out.push({
+        id: Number(r.id),
+        ts_locale: tsLocale(r.ts),
+        agente: testo(r.agente),
+        titolo: testo(titolo.get(r.sessione)?.titolo),
+        strumento: testo(r.strumento),
+        url: testo(u.url),
+        esito: testo(u.esito),
+        prov_tipo: testo(u.prov_tipo),
+        prov_descr: testo(u.prov_descr).slice(0, 300),
+        prov_ts_locale: u.prov_ts ? tsLocale(u.prov_ts) : ''
+      })
+    }
+    if (righe.length < limiti.finestra) {
+      if (fase === 'null') return { righe: out, troncato: false, parziale: false }
+      fase = 'null' // finite le azioni con ts: restano quelle senza
+      id = Number.MAX_SAFE_INTEGER
+      continue
+    }
+    const ultima = righe[righe.length - 1]
+    id = Number(ultima.id)
+    if (fase === 'ts') ts = String(ultima.ts)
+  }
+  return { righe: out, troncato: false, parziale: true }
+}
+
+/** Un'azione per intero, con gli URL che ha aperto; null se l'id non c'è. */
+export function azione(db: Db, id: number): Azione | null {
+  const r = db
+    .prepare(
+      `SELECT a.id, a.chiave, a.ts, a.agente, a.runtime, a.sessione, s.titolo, a.strumento,
+              substr(a.bersaglio, 1, ?) AS bersaglio, length(a.bersaglio) AS lunghezza, a.url, a.esito
+       FROM azioni a LEFT JOIN sessioni s USING(sessione) WHERE a.id = ?`
+    )
+    .get(MAX_BERSAGLIO, id)
+  if (!r) return null
+  const colonne = db.prepare('PRAGMA table_info(azioni_url)').all()
+  const esitoUrl = colonne.some((c) => c.name === 'esito') ? 'esito' : "'' AS esito"
+  const urls = db
+    .prepare(`SELECT url, ${esitoUrl}, prov_tipo, prov_descr, prov_ts FROM azioni_url WHERE chiave = ? ORDER BY url LIMIT 50`)
+    .all(r.chiave)
+    .map((u) => ({
+      url: testo(u.url),
+      esito: testo(u.esito),
+      prov_tipo: testo(u.prov_tipo),
+      prov_descr: testo(u.prov_descr).slice(0, 2000),
+      prov_ts_locale: u.prov_ts ? tsLocale(u.prov_ts) : ''
+    }))
+  return {
+    id: Number(r.id),
+    ts: testo(r.ts),
+    ts_locale: tsLocale(r.ts),
+    agente: testo(r.agente),
+    runtime: testo(r.runtime),
+    sessione: testo(r.sessione),
+    titolo: testo(r.titolo),
+    strumento: testo(r.strumento),
+    bersaglio: testo(r.bersaglio),
+    bersaglioTagliato: Number(r.lunghezza ?? 0) > MAX_BERSAGLIO,
+    url: testo(r.url),
+    esito: testo(r.esito),
+    urls
+  }
+}
+
+/** Impostazione `stripPrefixes`: un percorso per riga (o separati da virgola); fuori i vuoti, i troppo lunghi, i doppioni. */
+export function leggiPrefissi(valore: unknown): string[] {
+  if (typeof valore !== 'string') return []
+  const out: string[] = []
+  for (const p of valore.split(/[\n,]/)) {
+    const v = p.trim()
+    if (v && v.length <= MAX_LUNGHEZZA_PREFISSO && !out.includes(v)) out.push(v)
+    if (out.length >= MAX_PREFISSI) break
+  }
+  return out
+}
+
+async function prefissiPercorso(orca: OrcaWorkerApi): Promise<PrefissiPercorso> {
+  const os = await import(MOD_OS)
+  return { casa: String(os.homedir()), rimuovi: leggiPrefissi(await orca.settings.get('stripPrefixes')) }
+}
+
+async function percorsoDb(orca: OrcaWorkerApi): Promise<string> {
+  const valore = await orca.settings.get('dbPath')
+  return typeof valore === 'string' && valore.trim() ? valore.trim() : DB_PREDEFINITO
+}
+
+/** Apre, esegue, chiude sempre; ogni errore diventa un messaggio per il pannello. */
+async function conDb<T>(
+  orca: OrcaWorkerApi,
+  lingua: Lingua,
+  lavoro: (db: Db, prefissi: PrefissiPercorso) => T
+): Promise<T | Errore> {
+  let db: Db | null = null
+  try {
+    db = await apriDb(await percorsoDb(orca), lingua)
+    return lavoro(db, await prefissiPercorso(orca))
+  } catch (e) {
+    const errore = e instanceof ErroreRegistro ? e.message : testi(lingua).letturaFallita(msg(e))
+    orca.log(errore)
+    return { ok: false, errore }
+  } finally {
+    try {
+      db?.close()
+    } catch {
+      /* già chiuso */
+    }
+  }
+}
+
+function filtro(v: unknown): string | undefined | null {
+  if (v === undefined || v === null || v === '') return undefined
+  return typeof v === 'string' && v.length <= MAX_FILTRO ? v : null
+}
+
+/** La lingua che manda il pannello (da `env.locale` di Orca); senza, quella predefinita. */
+const linguaDi = (input: { lingua?: unknown } | undefined): Lingua =>
+  linguaValida(input?.lingua) ?? LINGUA_PREDEFINITA
+
+export default function activate(orca: OrcaWorkerApi): void {
+  orca.panels.handle('registro.timeline', async (input) => {
+    const lingua = linguaDi(input)
+    const agente = filtro(input?.agente)
+    const esito = filtro(input?.esito)
+    const soloProblemi = input?.soloProblemi
+    if (agente === null || esito === null || (soloProblemi !== undefined && typeof soloProblemi !== 'boolean')) {
+      return { ok: false, errore: testi(lingua).filtroNonValido }
+    }
+    return conDb(orca, lingua, (db, prefissi) => ({
+      ...timeline(db, { agente, esito, soloProblemi: soloProblemi === true }),
+      prefissi
+    }))
+  })
+
+  orca.panels.handle('registro.azione', async (input) => {
+    const lingua = linguaDi(input)
+    const id = input?.id
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0) {
+      return { ok: false, errore: testi(lingua).azioneNonValida }
+    }
+    return conDb(orca, lingua, (db) => {
+      const a = azione(db, id)
+      return a
+        ? { ok: true as const, azione: a }
+        : { ok: false as const, errore: testi(lingua).azioneNonTrovata(id) }
+    })
+  })
+
+  orca.panels.handle('registro.chiHaAperto', async (input) => {
+    const lingua = linguaDi(input)
+    const url = input?.url
+    if (typeof url !== 'string' || url.length > MAX_URL) {
+      return { ok: false, errore: testi(lingua).urlNonValido }
+    }
+    return conDb(orca, lingua, (db, prefissi) => ({ ok: true as const, ...chiHaAperto(db, url), prefissi }))
+  })
+}
