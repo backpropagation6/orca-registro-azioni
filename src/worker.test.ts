@@ -437,3 +437,53 @@ test('search: literal targets, secondary URLs, period and filters before paging'
     })
   } finally { await rimuoviDbFinto(file) }
 })
+
+test('project scope: inferred roots, explicit Orca metadata, ambiguity and missing context', async () => {
+  const file = await creaDbFinto({ extraOk: 205 })
+  try {
+    const sqlite = 'node:sqlite'
+    const { DatabaseSync } = await import(sqlite)
+    const db = new DatabaseSync(file)
+    try {
+      db.exec(`ALTER TABLE azioni ADD COLUMN cartella TEXT;
+        ALTER TABLE azioni ADD COLUMN orca TEXT;
+        UPDATE azioni SET cartella='/home/demo/code/api/src' WHERE id >= 100;
+        UPDATE azioni SET cartella='/home/demo/orca/workspaces/api/fix/lib', orca='invalid' WHERE id=2;
+        UPDATE azioni SET cartella='/other/code/api' WHERE id=3;
+        UPDATE azioni SET cartella='/unrelated', orca='{"workspace_id":"abc::/home/demo/orca/workspaces/api/fix"}' WHERE id=4`)
+    } finally { db.close() }
+    await conWorker(file, async (w) => {
+      const query = async (filters: object): Promise<any> => w.request('registro.timeline', { periodo: 'all', ...filters })
+      const all = await query({})
+      assert.equal(all.progetti.length, 3)
+      assert.equal(new Set(all.progetti.map((o: any) => o.label)).size, 3)
+      assert.ok(!JSON.stringify(all.progetti).includes('/home/demo'))
+      const fix = all.workspace.find((o: any) => o.label === 'fix').value
+      const byWorkspace = await query({ workspace: fix })
+      assert.deepEqual(byWorkspace.righe.map((r: any) => r.id), [4, 2])
+      const progetto = (await query({ ricerca: 'git push' })).progetti[0].value
+      const scoped = await query({ progetto, pagina: 1 })
+      assert.equal(scoped.workspace.length, 2)
+      assert.equal(scoped.totaleFinestra, 207)
+      assert.equal(scoped.righe.length, 7)
+      const combined = await query({ progetto, workspace: fix, soloProblemi: true, ricerca: 'git' })
+      assert.equal(combined.totale, 1)
+      assert.equal(combined.righe[0].id, 4)
+      assert.equal((await query({ progetto: 'unknown' })).totale, 1)
+      assert.equal((await query({ workspace: 'unknown', periodo: '24h' })).totale, 0)
+      assert.equal((await query({ progetto: 'bad' })).ok, false)
+      assert.equal((await query({ workspace: 42 })).ok, false)
+    })
+  } finally { await rimuoviDbFinto(file) }
+})
+
+test('old schemas can still filter unidentified workspaces', async () => {
+  const file = await creaDbFinto()
+  try {
+    await conWorker(file, async (w) => {
+      const r: any = await w.request('registro.timeline', { workspace: 'unknown', lingua: 'it' })
+      assert.equal(r.totale, 3)
+      assert.equal(r.workspace[0].label, 'Workspace sconosciuto')
+    })
+  } finally { await rimuoviDbFinto(file) }
+})

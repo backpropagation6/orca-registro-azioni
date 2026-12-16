@@ -14,6 +14,12 @@ Passa a **Tutte** per includere le azioni riuscite. Con **Più vecchie** e **Pi�
 
 La ricerca confronta il testo letterale con i bersagli e tutti gli URL registrati, inclusi quelli secondari. Ignora le maiuscole per le lettere ASCII. Gli argomenti rimossi e i valori mascherati restano esclusi. Il plugin non salva le ricerche sul disco.
 
+### Progetto e workspace
+
+Scegli un progetto per restringere l’elenco dei workspace, oppure scegli direttamente un workspace. Cambiando progetto si azzera il workspace. Entrambi i filtri ripartono dalla prima pagina e mantengono periodo, ricerca, agente ed esito. Le selezioni restano in memoria finché il pannello è montato.
+
+Il pannello usa il percorso registrato da Orca per il workspace o il worktree e, in sua assenza, la cartella di lavoro dell’azione. Per esempio, `~/code/demo` e `~/orca/workspaces/demo/fix` appartengono al progetto `demo` e sono due workspace distinti. Se Orca fornisce solo un identificativo, questo distingue il workspace. Fuori da queste convenzioni ogni cartella viene trattata separatamente. Una sottocartella può quindi apparire come progetto a sé. Se manca il contesto, puoi filtrare le voci sconosciute. L’attribuzione indica dove lavorava l’agente, anche quando ha modificato un file altrove.
+
 ## Il pannello in Orca
 
 Catture del pannello di Orca con dati di esempio. Il filtro Problemi mostra il push negato, il test fallito e il comando interrotto.

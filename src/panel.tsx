@@ -32,7 +32,7 @@ import {
   type PanelContext
 } from 'orca'
 import { MAX_RICERCA, periodi, periodoValido, type FiltriTimeline } from './protocol'
-import type { Azione, Errore, PrefissiPercorso, RigaApertura, RispostaApertura, RispostaTimeline } from './protocol'
+import type { Ambito, Azione, Errore, PrefissiPercorso, RigaApertura, RispostaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, testi } from './testi'
 
 const TUTTI = '__tutti__'
@@ -51,6 +51,9 @@ function periodoScelto() {
   const v = read(fPeriodo)
   return periodoValido(v) ? v : '24h'
 }
+// The selected labels stay visible even when the time range or query returns no matches.
+const fProgetto = atom<Ambito | null>(null)
+const fWorkspace = atom<Ambito | null>(null)
 const fAgente = atom('agente', TUTTI, { persist: 'plugin' })
 const fVista = atom('vista', PROBLEMI, { persist: 'plugin' })
 const scheda = atom('scheda', 'timeline', { persist: 'plugin' })
@@ -118,6 +121,10 @@ export async function carica(pagina?: number): Promise<void> {
     const periodo = periodoScelto()
     if (periodo !== '24h') input.periodo = periodo
     if (indice > 0) input.pagina = indice
+    const progetto = read(fProgetto)
+    const workspace = read(fWorkspace)
+    if (progetto) input.progetto = progetto.value
+    if (workspace) input.workspace = workspace.value
     if (agente !== TUTTI) input.agente = agente
     if (vista === PROBLEMI) input.soloProblemi = true
     else if (vista !== TUTTE) input.esito = vista
@@ -403,11 +410,33 @@ function opzioniAgente(valori: string[], scelto: string) {
   ]
 }
 
+function FiltroAmbito(t: RispostaTimeline, progetto: boolean) {
+  const filtro = progetto ? fProgetto : fWorkspace
+  const scelto = read(filtro)
+  const elenco = (progetto ? t.progetti : t.workspace) ?? []
+  const opzioni = [...elenco]
+  if (scelto && !opzioni.some(o => o.value === scelto.value)) opzioni.unshift(scelto)
+  return (
+    <Select
+      label={progetto ? T().progetto : 'Workspace'}
+      labelHidden
+      value={scelto?.value ?? TUTTI}
+      options={[{ value: TUTTI, label: progetto ? T().tuttiProgetti : T().tuttiWorkspace }, ...opzioni]}
+      onChange={(v) => {
+        set(filtro, opzioni.find(o => o.value === v) ?? null)
+        if (progetto) set(fWorkspace, null)
+        set(chiusi, [])
+        void carica(0)
+      }}
+    />
+  )
+}
+
 function Vuoto(props: { t: RispostaTimeline }) {
   const vista = read(fVista)
   const agente = read(fAgente)
   const tutte = Object.values(props.t.conteggi).reduce((a, b) => a + b, 0)
-  if (props.t.totaleFinestra === 0) {
+  if (props.t.totaleFinestra === 0 && !read(fProgetto) && !read(fWorkspace)) {
     if (read(ricerca)) return <EmptyState icon="search" title={T().nessunaCorrispondenza} />
     return <EmptyState icon="activity" title={T().vuotoTitolo} description={T().vuotoDescrizione} />
   }
@@ -430,6 +459,8 @@ function Vuoto(props: { t: RispostaTimeline }) {
         size="sm"
         variant="outline"
         onPress={() => {
+          set(fProgetto, null)
+          set(fWorkspace, null)
           set(fAgente, TUTTI)
           scegliVista(TUTTE)
         }}
@@ -500,6 +531,8 @@ function BloccoTimeline() {
           <Button size="sm" variant="ghost" onPress={() => cercaTimeline('')}>{T().cancellaRicerca}</Button>
         </Row>
       )}
+      {FiltroAmbito(t, true)}
+      {FiltroAmbito(t, false)}
       {Riepilogo({ t })}
       {Viste({ t })}
       <Select

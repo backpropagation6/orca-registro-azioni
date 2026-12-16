@@ -14,6 +14,12 @@ Switch to **All** to include successful actions. Use **Older** and **Newer** to 
 
 Search matches literal text in recorded targets and all associated URLs, including secondary URLs. It ignores case for ASCII letters. Removed arguments and masked values cannot be recovered. The plugin does not save searches to disk.
 
+### Project and workspace
+
+Select a project to narrow the workspace list, or pick a workspace directly. Switching projects clears the workspace. Both filters return to the first page and keep the range, search, agent and outcome. Selections last until the panel unmounts.
+
+The panel prefers an Orca workspace or worktree path and falls back to the action’s working directory. For example, `~/code/demo` and `~/orca/workspaces/demo/fix` are separate workspaces under the same project, `demo`. An opaque Orca ID can distinguish a workspace when no Orca path is available. Outside these layouts each folder stands alone, so subfolders may appear as separate projects. Missing context is selectable as unknown. The filters describe where the agent worked, even if it edited a file elsewhere.
+
 ## Inside Orca
 
 Orca panel screenshots with sample data. The Problems filter isolates the denied push, the failed test and the interrupted command.

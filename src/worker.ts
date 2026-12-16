@@ -29,6 +29,7 @@ interface Stmt {
   get(...params: unknown[]): Record<string, unknown> | undefined
 }
 export interface Db {
+  function(name: string, fn: (folder: unknown, orca: unknown) => number): void
   prepare(sql: string): Stmt
   exec(sql: string): void
   close(): void
@@ -133,11 +134,47 @@ function regexEscape(s: string): string {
 
 const testo = (v: unknown): string => (v === null || v === undefined ? '' : String(v))
 
+// No filesystem probes. Only the working directory and Orca IDs on this action are evidence.
+export function contesto(cartella: unknown, orca: unknown) {
+  let ids: unknown[] = []
+  if (typeof orca === 'string') {
+    try {
+      const o = JSON.parse(orca)
+      ids = [o?.workspace_id, o?.worktree_id]
+    } catch { /* Older records may contain plain text. */ }
+  }
+  const validi = ids.filter((id): id is string => typeof id === 'string' && !!id.trim() && id.length <= 120)
+  const percorsi = validi.map(id => id.replace(/^.*?::(?=\/)/, ''))
+  const radice = percorsi.find(path => path.startsWith('/'))
+  const cwd = typeof cartella === 'string' ? cartella.replace(/^file:\/\//, '') : ''
+  const path = (radice || cwd).replace(/\/+$/, '')
+  const id = !radice && validi[0]
+  if (!path.startsWith('/') || path.split('/').includes('..')) {
+    return { progetto: '', workspace: id ? 'id:' + id : '', nome: '', luogo: id || '' }
+  }
+  const wt = path.match(/^(.*?)\/orca\/workspaces\/([^/]+)\/([^/]+)/)
+  const repo = path.match(/^(.*?)\/code\/([^/]+)/)
+  const nome = wt?.[2] ?? repo?.[2] ?? path.split('/').at(-1)!
+  const progetto = wt ? wt[1] + '/code/' + nome : repo?.[0] ?? path
+  const workspace = id ? 'id:' + id : wt?.[0] ?? repo?.[0] ?? path
+  return { progetto, workspace, nome, luogo: id || wt?.[3] || nome }
+}
+
+function opzioniAmbito(mappa: Map<string, string>, assente: string) {
+  const nomi = new Map<string, number>()
+  for (const nome of mappa.values()) nomi.set(nome, (nomi.get(nome) ?? 0) + 1)
+  return [...mappa].map(([value, nome]) => ({
+    value, label: value === 'unknown' ? assente :
+      (nomi.get(nome) ?? 0) > 1 ? nome + ' · ' + value.slice(0, 6) : nome
+  })).sort((a, b) => a.label.localeCompare(b.label))
+}
+
 export function timeline(
   db: Db,
   filtri: FiltriTimeline,
   adesso: Date = new Date(),
-  fuso?: string
+  fuso?: string,
+  digest: (key: string) => string = key => key
 ): RispostaTimeline {
   const periodo = filtri.periodo ?? '24h'
   const giorni = { '24h': 1, '7d': 7, '30d': 30 }
@@ -154,6 +191,27 @@ export function timeline(
     p.push(ricerca, ricerca, ricerca)
   }
 
+  const colonne = new Set(db.prepare('PRAGMA table_info(azioni)').all().map(r => r.name))
+  const cartella = colonne.has('cartella') ? 'cartella' : 'NULL'
+  const orca = colonne.has('orca') ? 'orca' : 'NULL'
+  const progetti = new Map<string, string>()
+  const workspace = new Map<string, string>()
+  const cache = new Map<string, { progetto: string; workspace: string; nome: string; luogo: string }>()
+  function ambito(dir: unknown, meta: unknown) {
+    const key = JSON.stringify([dir, meta])
+    let a = cache.get(key)
+    if (!a) {
+      const c = contesto(dir, meta)
+      a = {
+        ...c,
+        progetto: c.progetto ? digest(c.progetto) : 'unknown',
+        workspace: c.workspace ? digest(JSON.stringify([c.progetto, c.workspace])) : 'unknown'
+      }
+      cache.set(key, a)
+    }
+    return a
+  }
+
   // One aggregation for the global totals, filter options and per-agent outcome counts.
   const agenti = new Set<string>()
   const esiti = new Set<string>()
@@ -161,9 +219,15 @@ export function timeline(
   let totaleFinestra = 0
   let totale = 0
   const gruppi = db.prepare(
-    `SELECT agente, esito, COUNT(*) AS n FROM azioni WHERE ${w.join(' AND ')} GROUP BY agente, esito`
+    `SELECT agente, esito, ${cartella} AS dir, ${orca} AS meta, COUNT(*) AS n
+     FROM azioni WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3, 4`
   ).all(...p)
   for (const r of gruppi) {
+    const a = ambito(r.dir, r.meta)
+    progetti.set(a.progetto, a.nome)
+    if (filtri.progetto && filtri.progetto !== a.progetto) continue
+    workspace.set(a.workspace, a.luogo)
+    if (filtri.workspace && filtri.workspace !== a.workspace) continue
     const agente = testo(r.agente)
     const esito = testo(r.esito)
     const n = Number(r.n)
@@ -175,6 +239,14 @@ export function timeline(
     conteggi[chiave] = (conteggi[chiave] ?? 0) + n
     if (filtri.soloProblemi && chiave === 'ok') continue
     if (!filtri.esito || filtri.esito === chiave) totale += n
+  }
+  if (filtri.progetto || filtri.workspace) {
+    db.function('registro_ambito', (dir, meta) => {
+      const a = ambito(dir, meta)
+      return Number((!filtri.progetto || a.progetto === filtri.progetto) &&
+        (!filtri.workspace || a.workspace === filtri.workspace))
+    })
+    w.push(`registro_ambito(${cartella}, ${orca}) = 1`)
   }
   if (filtri.agente) {
     w.push('agente = ?')
@@ -215,6 +287,8 @@ export function timeline(
     totaleFinestra,
     limite: LIMITE_RIGHE,
     pagina,
+    progetti: opzioniAmbito(progetti, testi(filtri.lingua ?? 'en').senzaProgetto),
+    workspace: opzioniAmbito(workspace, testi(filtri.lingua ?? 'en').senzaWorkspace),
     agenti: [...agenti].sort(),
     esiti: [...esiti].sort(),
     conteggi: { ...conteggi },
@@ -432,21 +506,28 @@ export default function activate(orca: OrcaWorkerApi): void {
     const agente = filtro(input?.agente)
     const esito = filtro(input?.esito)
     const soloProblemi = input?.soloProblemi
+    const progetto = input?.progetto
+    const workspace = input?.workspace
     const ricerca = input?.ricerca
     const periodo = input?.periodo
     const pagina = input?.pagina
     if (agente === null || esito === null ||
+        [progetto, workspace].some(v => v !== undefined && (typeof v !== 'string' || !/^(unknown|[a-f0-9]{32})$/.test(v))) ||
         (ricerca !== undefined && (typeof ricerca !== 'string' || ricerca.length > MAX_RICERCA || ricerca.includes('\0'))) ||
         (periodo !== undefined && !periodoValido(periodo)) ||
         (pagina !== undefined && (!Number.isSafeInteger(pagina) || pagina < 0)) ||
         (soloProblemi !== undefined && typeof soloProblemi !== 'boolean')) {
       return { ok: false as const, errore: testi(lingua).filtroNonValido }
     }
+    const cryptoModule = 'node:crypto'
+    const { createHash } = await import(cryptoModule)
+    const digest = (key: string): string => createHash('sha256').update(key).digest('hex').slice(0, 32)
     return conDb(orca, lingua, (db, prefissi) => {
       // Read counts and rows from the same snapshot if an import finishes mid-query.
       db.exec('BEGIN')
       try {
-        return { ...timeline(db, { agente, esito, ricerca, periodo, pagina, soloProblemi: soloProblemi === true }), prefissi }
+        const filtri = { agente, esito, ricerca, periodo, pagina, progetto, workspace, lingua, soloProblemi: soloProblemi === true }
+        return { ...timeline(db, filtri, new Date(), undefined, digest), prefissi }
       } finally {
         db.exec('ROLLBACK')
       }

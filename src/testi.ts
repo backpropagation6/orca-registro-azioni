@@ -32,6 +32,11 @@ export interface Messaggi {
   cercaTimeline: string
   cancellaRicerca: string
   nessunaCorrispondenza: string
+  progetto: string
+  tuttiProgetti: string
+  tuttiWorkspace: string
+  senzaProgetto: string
+  senzaWorkspace: string
   periodo: string
   periodi: Record<import('./protocol').Periodo, string>
   precedenti: string
@@ -126,6 +131,11 @@ const it: Messaggi = {
   cercaTimeline: 'Comando, file o URL',
   cancellaRicerca: 'Cancella ricerca',
   nessunaCorrispondenza: 'Nessun risultato in questo periodo',
+  progetto: 'Progetto',
+  tuttiProgetti: 'Tutti i progetti',
+  tuttiWorkspace: 'Tutti i workspace',
+  senzaProgetto: 'Progetto sconosciuto',
+  senzaWorkspace: 'Workspace sconosciuto',
   periodo: 'Periodo',
   periodi: { '24h': 'Ultime 24 ore', '7d': 'Ultimi 7 giorni', '30d': 'Ultimi 30 giorni', all: 'Tutto lo storico' },
   precedenti: 'Più recenti',
@@ -214,6 +224,11 @@ const en: Messaggi = {
   cercaTimeline: 'Command, file or URL',
   cancellaRicerca: 'Clear search',
   nessunaCorrispondenza: 'No matches in this time range',
+  progetto: 'Project',
+  tuttiProgetti: 'All projects',
+  tuttiWorkspace: 'All workspaces',
+  senzaProgetto: 'Unknown project',
+  senzaWorkspace: 'Unknown workspace',
   periodo: 'Time range',
   periodi: { '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days', all: 'All time' },
   precedenti: 'Newer',

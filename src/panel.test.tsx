@@ -39,6 +39,8 @@ function finto(chiamate: { timeline: object[]; apertura: object[]; lingue?: unkn
           pagina: (input as { pagina?: number }).pagina ?? 0,
           totaleFinestra: tutte.length,
           limite: 200,
+          progetti: [{ value: 'p1', label: 'Demo' }, { value: 'p2', label: 'Docs' }],
+          workspace: [{ value: 'w1', label: 'feature' }],
           agenti: ['claude:desktop', 'codex:tui'],
           esiti: ['negato', 'ok'],
           conteggi,
@@ -418,6 +420,27 @@ test('timeline search: submit, page reset, refresh, draft and clear', async () =
   await view.press({ text: 'Cancella ricerca' })
   assert.deepEqual(chiamate.timeline.at(-1), filtri)
   assert.deepEqual(chiamate.apertura, [])
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('project switch clears workspace and paging but keeps search, time, agent and outcome', async () => {
+  const chiamate = { timeline: [] as object[], apertura: [] as object[] }
+  const view = await mount(panel, {
+    host: finto(chiamate, false, false, true), locale: 'it-IT',
+    persisted: { plugin: { periodo: '7d', agente: 'claude:desktop' } }
+  })
+  const base = { periodo: '7d', agente: 'claude:desktop', soloProblemi: true, ricerca: 'git' }
+  await view.type({ label: 'Comando, file o URL' }, 'git', { submit: true })
+  await view.select({ label: 'Progetto' }, 'p1')
+  await view.select({ label: 'Workspace' }, 'w1')
+  assert.deepEqual(chiamate.timeline.at(-1), { ...base, progetto: 'p1', workspace: 'w1' })
+  await view.press({ text: 'Più vecchie' })
+  assert.deepEqual(chiamate.timeline.at(-1), { ...base, progetto: 'p1', workspace: 'w1', pagina: 1 })
+  await view.select({ label: 'Progetto' }, 'p2')
+  assert.deepEqual(chiamate.timeline.at(-1), { ...base, progetto: 'p2' })
+  await view.select({ label: 'Progetto' }, '__tutti__')
+  assert.deepEqual(chiamate.timeline.at(-1), base)
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })

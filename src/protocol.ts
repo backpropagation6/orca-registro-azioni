@@ -6,7 +6,14 @@ export function periodoValido(v: unknown): v is Periodo {
   return periodi.some((p) => p === v)
 }
 
+export interface Ambito {
+  value: string
+  label: string
+}
+
 export interface FiltriTimeline {
+  progetto?: string
+  workspace?: string
   agente?: string
   esito?: string
   soloProblemi?: boolean
@@ -94,6 +101,8 @@ export interface RispostaTimeline {
   /** Quante azioni ci sono nella finestra dopo la ricerca, prima dei filtri agente ed esito. */
   totaleFinestra: number
   limite: number
+  progetti?: Ambito[]
+  workspace?: Ambito[]
   agenti: string[]
   esiti: string[]
   /** Azioni per esito nella finestra, con il solo filtro agente; vuoto o assente = `senza-esito`. */
