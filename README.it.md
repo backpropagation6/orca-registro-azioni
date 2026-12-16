@@ -1,45 +1,102 @@
+![Esempio di attività in Registro azioni per Orca](docs/registro.svg)
+
 # Registro azioni per Orca
 
-[English](README.md)
+[English](README.md) · [Guida rapida](#guida-rapida) · [Privacy](#privacy) · [Test](#sviluppo-e-test) · [Novità](CHANGELOG.md) · [MIT](LICENSE)
 
-Un pannello di Orca in sola lettura che mostra cosa hanno fatto i tuoi agenti di codice, più un piccolo raccoglitore autonomo che riempie il registro. Hai una timeline delle ultime 24 ore (prima i problemi), una ricerca di quali azioni hanno aperto un dato URL e il dettaglio di ogni azione.
+**Chi ha provato a fare push? E com’è andata?** Apri l’azione in Orca e trovi lo strumento, il bersaglio, la sessione e l’esito. Nell’esempio qui sopra Codex ha provato a eseguire `git push` e la richiesta è stata negata.
 
-Ha due parti:
+Il pannello è in sola lettura e si apre sui **Problemi** delle ultime 24 ore. Passa a **Tutte** per vedere cosa è successo prima di un errore, oppure cerca un URL per risalire alle azioni in cui compare.
 
-- **Il pannello** (`orca-plugin.json`, `src/`): un plugin di Orca. Legge un file SQLite in sola lettura e non scrive mai.
-- **Il raccoglitore** (`collector/`): Python 3, solo libreria standard. Un hook di Claude Code registra ogni chiamata di strumento mentre avviene, e `ingest.py` costruisce il registro SQLite dalle righe dell'hook, dalle trascrizioni di Claude Code e dai file di sessione di Codex.
+## Guida rapida
 
-## Requisiti
+Servono Orca 1.4.248 o successivo e Python 3.9 o successivo. Il raccoglitore usa solo la libreria standard di Python. Puoi provarlo sulle sessioni esistenti di Claude Code o Codex prima di installare gli hook.
+
+### 1. Installa il pannello
+
+```sh
+orca plugin install backpropagation6/orca-registro-azioni
+```
+
+Prima di eseguire il comando di approvazione che Orca ti propone, verifica che chieda solo il pannello, il profilo `trusted-worker` e `settings:own`. Il worker gira con i tuoi permessi, legge un database SQLite locale e non avvia processi.
+
+### 2. Importa le sessioni
+
+Il comando crea una cronologia locale che comprende più progetti. Per impostazione predefinita i comandi vengono abbreviati, ma percorsi e URL possono contenere dati sensibili. [Controlla cosa viene salvato](#privacy) prima di importarli.
+
+```sh
+git clone https://github.com/backpropagation6/orca-registro-azioni.git
+cd orca-registro-azioni
+python3 collector/ingest.py
+```
+
+### 3. Apri Registro azioni
+
+Nella barra laterale destra di Orca apri **Registro azioni** e scegli **Tutte**. Se la cronologia è vuota, fai usare uno strumento a Claude Code o Codex, poi esegui di nuovo `python3 collector/ingest.py` dalla cartella del repository.
+
+## Configurazione facoltativa
+
+Gli hook registrano le chiamate mentre avvengono. Il pannello le mostra dopo l’importazione successiva. Se installi gli hook o attivi gli aggiornamenti automatici, lascia il repository nella stessa cartella.
+
+| Cosa vuoi fare | Comando dalla cartella del repository |
+| --- | --- |
+| Vedere in anteprima le modifiche a Claude Code | `python3 collector/install.py --dry-run` |
+| Installare gli hook di Claude Code | `python3 collector/install.py` |
+| Aggiungere anche l’hook di Codex | `python3 collector/install.py --codex`, poi autorizzalo in Codex con `/hooks` |
+| Aggiornare il registro a mano | `python3 collector/ingest.py` |
+
+Chiudi Claude Code prima di installare gli hook. Su macOS il programma ti chiede a parte se vuoi importare le sessioni ogni 10 minuti. Le sessioni di Codex si possono importare anche senza hook. L’hook opzionale richiede una chiamata corrispondente nella sessione e resta da verificare su una sessione reale.
+
+<details>
+<summary>Requisiti e compatibilità</summary>
 
 - Orca 1.4.248 o successivo (il valore `engines` del manifest). Il pannello è stato provato per ultimo con la 1.4.304.
 - Python 3.9 o successivo per il raccoglitore. I test sono stati eseguiti con Python 3.9.6 su macOS, e quelli del raccoglitore anche con Python 3.13 su Linux.
 - Claude Code, se vuoi l'hook dal vivo. Le sessioni di Codex sono lette da `~/.codex/sessions` da `ingest.py`; `install.py --codex` registra l'hook dal vivo anche in Codex (una versione di Codex che supporta `hooks.json`).
 - Sviluppato e provato su macOS. Il raccoglitore usa solo la libreria standard e potrebbe girare altrove. Su Linux sono stati eseguiti solo i test del raccoglitore; l'hook con una sessione reale di Claude Code lì non è provato. Il LaunchAgent opzionale è solo per macOS; per Linux vedi «Aggiornamento periodico su Linux» più sotto. Il database delle identità agente di Orca (serve a riconoscere gli agenti lanciati da Orca) si legge da `~/Library/Application Support/orca/agent-hooks/agent-identities.db` su macOS e da `$XDG_CONFIG_HOME/orca/agent-hooks/agent-identities.db` (predefinito `~/.config/orca/...`) altrove; il secondo percorso segue la disposizione abituale delle app desktop e non è stato verificato su un'installazione di Orca per Linux. `ingest.py --orca-db PERCORSO` lo sostituisce. Senza quel file, gli agenti non vengono segnati come lanciati da Orca.
 
-## Installazione
+</details>
 
-1. **Il plugin.** In un terminale: `orca plugin install backpropagation6/orca-registro-azioni`. Orca elenca cosa chiede il plugin e stampa un comando di approvazione. Controlla che siano solo il profilo `trusted-worker`, il pannello e la capability `settings:own`, poi ripeti il comando con il fingerprint stampato. Il worker gira con i permessi del tuo utente (è il significato di `trusted-worker`), apre un file in sola lettura e non avvia processi.
-2. **Il raccoglitore.** Da un clone di questo repository: `python3 collector/install.py`. Mostra come diff la modifica che vuole fare al `settings.json` di Claude Code (in `$CLAUDE_CONFIG_DIR` se impostata, altrimenti nella cartella di configurazione predefinita di Claude Code nella tua home), chiede conferma, fa una copia di sicurezza con data accanto al file e poi scrive. Aggiunge `collector/hook.py` come hook `PostToolUse` e `PostToolUseFailure` (matcher `*`, asincrono, timeout di 5 secondi). Lanciarlo due volte lascia una sola voce. La scrittura è atomica e serializzata con un file di lock; se `settings.json` cambia dopo che hai visto il diff, la voce viene unita al contenuto aggiornato, e se continua a cambiare non si scrive nulla. Un `settings.json` che è un link simbolico viene rifiutato (verrebbe sostituito da un file normale): modifica a mano il file di destinazione oppure punta `CLAUDE_CONFIG_DIR` a una cartella con un file normale. `--yes` salta la domanda, `--dry-run` stampa soltanto.
-3. **Hook di Codex opzionale.** Con `--codex`, `install.py` fa lo stesso per Codex: stesso diff, conferma, backup e lock, su `hooks.json` in `$CODEX_HOME` (predefinita `~/.codex`), con `hook.py` come hook `PostToolUse` (Codex non ha l'evento `PostToolUseFailure`). Codex esegue un hook nuovo solo dopo che lo approvi: apri `/hooks` in Codex e approvalo. Se la cartella di Codex non esiste, il passo viene saltato con un messaggio. Una riga dell'hook di Codex aggiunge informazioni solo a un'azione che `ingest.py` trova anche nel file della sessione, abbinata per id della chiamata; l'hook passa lo stesso id che il file della sessione registra (verificato sui sorgenti di Codex, dicembre 2026, non ancora su una sessione Codex reale). Una riga senza corrispondenza non viene inserita, e `ingest.py` la conta nel suo riepilogo come `Codex without a matching action`.
-4. **LaunchAgent opzionale (macOS).** Dopo il passo sulle impostazioni, `install.py` chiede se installare anche un LaunchAgent che lancia `ingest.py` ogni 600 secondi. La risposta è separata dalla conferma delle impostazioni; `--yes` non la implica, e `--launchagent` la sceglie senza domanda. Con `--dry-run` stampa il plist e i comandi `launchctl` invece di eseguirli. Senza LaunchAgent, lancia `python3 collector/ingest.py` quando vuoi aggiornare il registro.
-5. Usa Claude Code (o Codex) come al solito, lancia `python3 collector/ingest.py` e apri il pannello dalla barra laterale destra di Orca.
+<details>
+<summary>Hook, backup e importazioni periodiche</summary>
+
+**Il raccoglitore.** Da un clone di questo repository: `python3 collector/install.py`. Mostra come diff la modifica che vuole fare al `settings.json` di Claude Code (in `$CLAUDE_CONFIG_DIR` se impostata, altrimenti nella cartella di configurazione predefinita di Claude Code nella tua home), chiede conferma, fa una copia di sicurezza con data accanto al file e poi scrive. Aggiunge `collector/hook.py` come hook `PostToolUse` e `PostToolUseFailure` (matcher `*`, asincrono, timeout di 5 secondi). Lanciarlo due volte lascia una sola voce. La scrittura è atomica e serializzata con un file di lock; se `settings.json` cambia dopo che hai visto il diff, la voce viene unita al contenuto aggiornato, e se continua a cambiare non si scrive nulla. Un `settings.json` che è un link simbolico viene rifiutato (verrebbe sostituito da un file normale): modifica a mano il file di destinazione oppure punta `CLAUDE_CONFIG_DIR` a una cartella con un file normale. `--yes` salta la domanda, `--dry-run` stampa soltanto.
+
+**Hook di Codex opzionale.** Con `--codex`, `install.py` fa lo stesso per Codex: stesso diff, conferma, backup e lock, su `hooks.json` in `$CODEX_HOME` (predefinita `~/.codex`), con `hook.py` come hook `PostToolUse` (Codex non ha l'evento `PostToolUseFailure`). Codex esegue un hook nuovo solo dopo che lo approvi: apri `/hooks` in Codex e approvalo. Se la cartella di Codex non esiste, il passo viene saltato con un messaggio. Una riga dell'hook di Codex aggiunge informazioni solo a un'azione che `ingest.py` trova anche nel file della sessione, abbinata per id della chiamata; l'hook passa lo stesso id che il file della sessione registra (verificato sui sorgenti di Codex, dicembre 2026, non ancora su una sessione Codex reale). Una riga senza corrispondenza non viene inserita, e `ingest.py` la conta nel suo riepilogo come `Codex without a matching action`.
+
+**LaunchAgent opzionale (macOS).** Dopo il passo sulle impostazioni, `install.py` chiede se installare anche un LaunchAgent che lancia `ingest.py` ogni 600 secondi. La risposta è separata dalla conferma delle impostazioni; `--yes` non la implica, e `--launchagent` la sceglie senza domanda. Con `--dry-run` stampa il plist e i comandi `launchctl` invece di eseguirli. Senza LaunchAgent, lancia `python3 collector/ingest.py` quando vuoi aggiornare il registro.
 
 ### Aggiornamento periodico su Linux
 
 Su Linux `install.py` non configura nessuno scheduler. Una riga nella crontab dell'utente fa lo stesso lavoro del LaunchAgent (sostituisci il percorso con quello del tuo clone): `*/10 * * * * python3 /percorso/di/orca-registro-azioni/collector/ingest.py >/dev/null 2>&1`. Non provato qui.
 
-### Disinstallazione
+</details>
 
-`python3 collector/install.py --uninstall` toglie, dalle impostazioni di Claude Code e dal `hooks.json` di Codex se c'è, solo le voci il cui comando ha la forma scritta dall'installer (esattamente due parole: un interprete Python, poi questa copia di `hook.py`; un comando più lungo che cita soltanto il percorso non viene toccato), e il LaunchAgent solo se il suo plist punta a questa copia di `ingest.py` (quello di un altro clone resta, con un messaggio). Gli hook di altri strumenti, una chiave `hooks` e le chiavi di evento che avevi già (anche vuote) restano; quello che c'era prima viene annotato all'installazione in `settings.json.registro-azioni-state` accanto alle impostazioni, e la disinstallazione lo rimuove. I dati non vengono cancellati; togli tu `~/.local/state/registro-azioni/` se lo vuoi. Ogni parte viene tolta per conto suo: se una non si può cambiare (impostazioni illeggibili, una conferma rifiutata), le altre vengono tolte lo stesso e il codice di uscita è 1. Per togliere il pannello: `orca plugin uninstall`.
+<details>
+<summary>Disinstallazione e dati conservati</summary>
 
-## Dove stanno i dati
+`python3 collector/install.py --uninstall` toglie, dalle impostazioni di Claude Code e dal `hooks.json` di Codex se c'è, solo le voci il cui comando ha la forma scritta dall'installer (esattamente due parole: un interprete Python, poi questa copia di `hook.py`; un comando più lungo che cita soltanto il percorso non viene toccato), e il LaunchAgent solo se il suo plist punta a questa copia di `ingest.py` (quello di un altro clone resta, con un messaggio). Gli hook di altri strumenti, una chiave `hooks` e le chiavi di evento che avevi già (anche vuote) restano; quello che c'era prima viene annotato all'installazione in `settings.json.registro-azioni-state` accanto alle impostazioni, e la disinstallazione lo rimuove. I dati non vengono cancellati; togli tu `~/.local/state/registro-azioni/` se lo vuoi. Ogni parte viene tolta per conto suo: se una non si può cambiare (impostazioni illeggibili, una conferma rifiutata), le altre vengono tolte lo stesso e il codice di uscita è 1. Per togliere il pannello: `orca plugin uninstall <plugin-key>`.
+
+</details>
+
+## Privacy
+
+Il raccoglitore salva i dati delle azioni in `~/.local/state/registro-azioni/azioni.db`. Conserva gli URL separatamente anche quando abbrevia un comando. Esclude il contenuto dei file e i risultati degli strumenti.
+
+**Controlla il database e i log degli hook prima di condividerli.** Alcuni dati sensibili possono sfuggire alla maschera. La disinstallazione lascia i dati sul disco.
+
+<details>
+<summary>Dove stanno i dati</summary>
 
 - `~/.local/state/registro-azioni/azioni.db`: il registro (SQLite, permessi 600; `ingest.py` rifiuta un link simbolico al posto del file o della sua cartella, un file o una cartella di un altro utente, un file con più di un hard link, una cartella scrivibile da gruppo o altri, e ogni cartella antenata (fino alla tua home, o fino a `/` fuori da essa) scrivibile da gruppo o altri senza sticky bit o non tua né di root). Il percorso si percorre un componente alla volta con descrittori di cartella e nulla si decide con `realpath`: ogni cartella lungo la strada, anche dietro un link simbolico, deve essere nostra o di root e chiusa a gruppo e altri (o sticky); un link simbolico come ultima cartella o come file è rifiutato, e `..` nel percorso pure. Le stesse regole valgono per ogni file che il raccoglitore scrive (`collector/lib/destinazione.py`: il JSONL dell'hook, il database, e lock, record di stato, backup e plist del LaunchAgent dell'installatore). Si cambia con `REGISTRO_AZIONI_DB` per il raccoglitore, o con l'impostazione `dbPath` per il pannello.
 - `~/.local/state/registro-azioni/hook/azioni-AAAA-MM.jsonl`: una riga per chiamata di strumento, scritta dall'hook (permessi 600, reimpostati a ogni scrittura; un link simbolico, un file con più hard link, un file o una cartella di un altro utente, o una cartella o antenata aperta a gruppo o altri, viene rifiutato e non si scrive nulla). Si cambia con `REGISTRO_AZIONI_HOOK_DIR`.
 
 Nomi di tabelle e colonne sono in italiano (`azioni`, `esito`, `sessione`, ...) perché pannello e raccoglitore li condividono come contratto fisso. I valori di esito (`ok`, `errore`, `negato`, `interrotto`, `senza-esito`, `non-eseguito`) si vedono come sono salvati, in entrambe le lingue del pannello.
 
-## Privacy e maschera dei segreti
+</details>
+
+<details>
+<summary>Privacy e maschera dei segreti</summary>
 
 Il registro salva, per ogni azione: ora, agente e sessione, nome dello strumento, il bersaglio (un comando, un percorso o un URL, tagliato a 2.000 caratteri), gli URL coinvolti con la loro provenienza e l'esito. Non salva il contenuto dei file né i risultati degli strumenti. Di un file di ambiente (`.env`, `.env.*`, `*.env`) si tiene solo il nome: il percorso di una Read, Edit o Write si mostra col solo nome, e un comando di shell che ne nomina uno e contiene un qualunque costrutto di scrittura (`>`, `>>`, `&>`, `tee`, un heredoc, `cp`, `mv`, o un editor o interprete come `sed`, `perl`, `python`, ...) viene sostituito per intero da un segnaposto costante (niente nome di file, niente URL, nulla del comando). Altri modi di toccare quei file (una destinazione in una variabile, un nome costruito a runtime) non vengono riconosciuti: quello che contengono passa dalla maschera dei segreti come ogni altro comando.
 
@@ -59,12 +116,38 @@ Prima di scrivere, il bersaglio (con i comandi interi o ridotti) e ogni URL pass
 
 Il raccoglitore è una copia indipendente di uno strumento privato e può divergere da esso.
 
+</details>
+
 ## Limiti
 
-- **La maschera è riconoscimento di pattern.** Lacune note: cluster di flag corti di curl con il valore attaccato (`-sSuuser:pass`); un'assegnazione shell come `PASSWORD=$abc123` è letta come riferimento a variabile e resta leggibile; `--cookie=` maschera anche il resto della riga; un header scritto senza `-H` o `--header` (`http GET url X-Token:abc` con HTTPie) non è riconosciuto dalla regola sugli header.
-- **File di ambiente.** Una sola regola fail-closed: se un comando di shell nomina un file di ambiente (`.env`, `.env.*`, `*.env`; apici e continuazioni con backslash a fine riga sono ignorati) e contiene un qualunque costrutto di scrittura (`>`, `>>`, `>|`, `&>`, un heredoc `<<`, `tee`, `dd of=`, `cp`, `mv`, `install`, `ln`, `rsync`, `truncate`) o usa semplicemente un editor o un interprete (`sed`, `perl`, `ruby`, `awk`, `gawk`, `ed`, `ex`, `vi`, `vim`, `python`, `node`) con qualunque opzione, l'intero comando viene sostituito da un segnaposto costante: non restano né il nome del file né alcun URL. Contano come scrittori anche i comandi con percorso o avvolti (`/usr/bin/tee`, `env tee`, `sudo tee`). Nasconde anche comandi innocui che leggono soltanto quel file: `cat .env 2>&1`, `sed -n 1p .env`, `python3 check.py .env`. Non riconosciuti: un nome o uno scrittore costruito a runtime (`$(which tee)`, glob), una destinazione in una variabile, un altro runtime di linguaggio non in elenco.
-- **Race dell'installer.** `install.py` si coordina con gli altri installer tramite un file di lock, ma un programma che scrive `settings.json` nell'istante prima del rename viene sovrascritto (il backup conserva il contenuto precedente). Chiudi Claude Code prima di installare.
-- **«Chi ha aperto questo URL» è limitato.** La ricerca legge prima le 2.000 azioni più recenti; se non bastano, usa un indice sull'host di ogni URL ed esamina solo le azioni che hanno aperto quell'host o un suo sottodominio, dalla più recente, fino a 50.000. Mostra al massimo 50 risultati. Se si ferma al limite di 50.000 il pannello lo dice; le azioni più vecchie di quell'host non sono state esaminate. Un registro scritto da un raccoglitore precedente riceve la colonna dell'host alla prossima esecuzione di `ingest.py`; fino ad allora la ricerca legge le 50.000 azioni più recenti di qualunque host. Un URL con la colonna dell'host vuota (salvato prima di quell'esecuzione, o da un altro programma che non conosce la colonna) viene sempre esaminato anche lui, e conta nelle stesse 50.000.
+<details>
+<summary>La maschera è riconoscimento di pattern</summary>
+
+Lacune note: cluster di flag corti di curl con il valore attaccato (`-sSuuser:pass`); un'assegnazione shell come `PASSWORD=$abc123` è letta come riferimento a variabile e resta leggibile; `--cookie=` maschera anche il resto della riga; un header scritto senza `-H` o `--header` (`http GET url X-Token:abc` con HTTPie) non è riconosciuto dalla regola sugli header.
+
+</details>
+
+<details>
+<summary>File di ambiente</summary>
+
+Una sola regola fail-closed: se un comando di shell nomina un file di ambiente (`.env`, `.env.*`, `*.env`; apici e continuazioni con backslash a fine riga sono ignorati) e contiene un qualunque costrutto di scrittura (`>`, `>>`, `>|`, `&>`, un heredoc `<<`, `tee`, `dd of=`, `cp`, `mv`, `install`, `ln`, `rsync`, `truncate`) o usa semplicemente un editor o un interprete (`sed`, `perl`, `ruby`, `awk`, `gawk`, `ed`, `ex`, `vi`, `vim`, `python`, `node`) con qualunque opzione, l'intero comando viene sostituito da un segnaposto costante: non restano né il nome del file né alcun URL. Contano come scrittori anche i comandi con percorso o avvolti (`/usr/bin/tee`, `env tee`, `sudo tee`). Nasconde anche comandi innocui che leggono soltanto quel file: `cat .env 2>&1`, `sed -n 1p .env`, `python3 check.py .env`. Non riconosciuti: un nome o uno scrittore costruito a runtime (`$(which tee)`, glob), una destinazione in una variabile, un altro runtime di linguaggio non in elenco.
+
+</details>
+
+<details>
+<summary>Race dell'installer</summary>
+
+`install.py` si coordina con gli altri installer tramite un file di lock, ma un programma che scrive `settings.json` nell'istante prima del rename viene sovrascritto (il backup conserva il contenuto precedente). Chiudi Claude Code prima di installare.
+
+</details>
+
+<details>
+<summary>Limiti della ricerca per URL</summary>
+
+La ricerca legge prima le 2.000 azioni più recenti; se non bastano, usa un indice sull'host di ogni URL ed esamina solo le azioni che hanno aperto quell'host o un suo sottodominio, dalla più recente, fino a 50.000. Mostra al massimo 50 risultati. Se si ferma al limite di 50.000 il pannello lo dice; le azioni più vecchie di quell'host non sono state esaminate. Un registro scritto da un raccoglitore precedente riceve la colonna dell'host alla prossima esecuzione di `ingest.py`; fino ad allora la ricerca legge le 50.000 azioni più recenti di qualunque host. Un URL con la colonna dell'host vuota (salvato prima di quell'esecuzione, o da un altro programma che non conosce la colonna) viene sempre esaminato anche lui, e conta nelle stesse 50.000.
+
+</details>
+
 
 ## Impostazioni
 
@@ -79,7 +162,7 @@ Entrambe in Orca, Impostazioni, Plugin, Action registry.
 
 - Raccoglitore: `python3 -m unittest discover -s collector/tests -v`. Ogni test gira in una home temporanea e non tocca le tue impostazioni né il tuo registro; il LaunchAgent è sempre solo a secco e un finto `launchctl` ne fa le veci. I controlli di tempo tengono il migliore di più prove e vengono saltati, con il motivo, quando la macchina è occupata. Eseguiti come root, i controlli sul file illeggibile vengono saltati, perché i permessi 0 non fermano root.
 - Pannello: `orca plugin test .` (worker su un database finto, pannello con dati finti, italiano e inglese) e `orca plugin check .` (disegna il pannello sul worker vero per ogni scenario in `src/panel.check.ts`). Impostare `REGISTRO_CHECK_DB` su un file database aggiunge uno scenario che disegna il pannello su quello.
-- `docs/acceptance.md` registra una prova da zero dell'intera catena in una home temporanea; `docs/security-review.md` elenca i problemi trovati nelle review e corretti prima della 0.1.0, ciascuno con il suo test di regressione.
+- [docs/acceptance.md](docs/acceptance.md) registra una prova da zero dell'intera catena in una home temporanea; [docs/security-review.md](docs/security-review.md) elenca i problemi trovati nelle review e corretti prima della 0.1.0, ciascuno con il suo test di regressione.
 
 ## Licenza
 
