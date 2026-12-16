@@ -30,6 +30,8 @@ Run the updated `python3 collector/ingest.py` once to index the working director
 
 ## Inside Orca
 
+The development version uses a [localized header](assets/header-en.png) based on the cover. Refresh the timeline next to the last update time.
+
 Orca panel screenshots with sample data. The Problems filter isolates the denied push, the failed test and the interrupted command.
 
 | All actions | Problems only |

@@ -322,6 +322,7 @@ test('pannello in inglese con Orca in inglese: testi, lingua mandata al worker, 
   assert.deepEqual(chiamate.lingue, ['en'])
   const albero = JSON.stringify(view.tree())
   assert.match(albero, /Action registry/)
+  assert.ok(albero.includes('assets/header-en.png'))
   assert.match(albero, /Last 24 hours/)
   assert.match(albero, /Problems 1/)
   assert.match(albero, /1 problem/)
@@ -355,6 +356,7 @@ test('pannello in italiano con Orca in italiano: la lingua mandata al worker è 
   const view = await mount(panel, { host: finto(chiamate), locale: 'it-IT' })
   assert.deepEqual(chiamate.lingue, ['it'])
   assert.match(JSON.stringify(view.tree()), /Registro azioni/)
+  assert.ok(JSON.stringify(view.tree()).includes('assets/header-it.png'))
   await view.unmount()
 })
 

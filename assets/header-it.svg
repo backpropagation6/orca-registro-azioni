@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="250" viewBox="0 0 1000 250">
+  <defs>
+    <pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.25" fill="#30333b"/>
+    </pattern>
+  </defs>
+  <rect width="1000" height="250" rx="18" fill="#101114"/>
+  <rect x="16" y="16" width="367" height="218" fill="url(#grid)"/>
+  <g fill="#f6f6f4" font-family="Funnel Display, Helvetica Neue, Arial, sans-serif">
+    <g transform="translate(40 43)">
+      <path d="M0 13H10L16 0L25 26L31 13H42" fill="none" stroke="#ff6b3d" stroke-width="4" stroke-linejoin="round"/>
+      <text x="56" y="20" font-size="21" letter-spacing="4">ORCA</text>
+      <text y="94" font-size="60" font-weight="600" letter-spacing="-2">Registro</text>
+      <text y="153" font-size="60" font-weight="600" letter-spacing="-2">azioni</text>
+    </g>
+    <path d="M450 54V196" stroke="#555862" stroke-width="3"/>
+    <g stroke="#101114" stroke-width="5" fill="#e1e4eb">
+      <circle cx="450" cy="55" r="11" fill="#ff6b3d"/>
+      <circle cx="450" cy="125" r="11"/>
+      <circle cx="450" cy="195" r="11"/>
+    </g>
+    <path d="M486 87H952M486 157H952" stroke="#30333b" stroke-width="2"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M490 55h52M490 125h52M490 195h52" stroke="#60646e" stroke-width="10"/>
+      <path d="M591 41h64M591 111h92M591 181h92" stroke="#555862" stroke-width="7"/>
+      <path d="M592 62h114M592 132h180M592 202h232" stroke="#d4d7df" stroke-width="11"/>
+      <path d="M885 55h60" stroke="#ff6b3d" stroke-width="12"/>
+      <path d="M922 125h23M922 195h23" stroke="#a7acb8" stroke-width="12"/>
+    </g>
+  </g>
+</svg>
