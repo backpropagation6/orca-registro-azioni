@@ -525,3 +525,42 @@ test('delegations: legacy database, ordered ancestry, direct children, paging an
     } finally { db.close() }
   } finally { await rimuoviDbFinto(file) }
 })
+
+test('custom range: include first and last minute, exclude adjacent timestamps, count before paging', async () => {
+  const file = await creaDbFinto({ extraOk: 205 })
+  try {
+    const sqlite = 'node:sqlite'
+    const { DatabaseSync } = await import(sqlite)
+    const db = new DatabaseSync(file)
+    const t = new Date(2026, 11, 16, 23, 59).getTime()
+    const iso = (delta: number) => new Date(t + delta).toISOString()
+    try {
+      db.prepare('UPDATE azioni SET ts=?').run(iso(0))
+      const change = db.prepare('UPDATE azioni SET ts=? WHERE id=?')
+      change.run(iso(-1), 1)
+      change.run(iso(119999), 2)
+      change.run(iso(120000), 3)
+      change.run(iso(59999), 4)
+    } finally { db.close() }
+    await conWorker(file, async (w) => {
+      const inizio = '2026-12-16 23:59'
+      const fine = '2026-12-17 00:00'
+      const query = async (extra: object): Promise<any> =>
+        w.request('registro.timeline', { periodo: 'custom', intervallo: { inizio, fine }, ...extra })
+      const r = await query({ pagina: 1 })
+      assert.equal(r.da, iso(0))
+      assert.equal(r.finoEscluso, iso(120000))
+      assert.equal(r.totaleFinestra, 207)
+      assert.equal(r.righe.length, 7)
+      assert.deepEqual(r.conteggi, { ok: 206, negato: 1 })
+      assert.equal((await query({ agente: AGENTE_SENTINELLA, ricerca: 'example.it' })).totale, 1)
+      const single = await query({ intervallo: { inizio, fine: inizio }, soloProblemi: true })
+      assert.deepEqual(single.righe.map((x: any) => x.id), [4])
+      for (const intervallo of [undefined, {}, null, { inizio: fine, fine: inizio },
+        { inizio: '2026-02-29 12:00', fine }, { inizio: '2026-01-01 24:00', fine }, { inizio: 1, fine }]) {
+        assert.equal((await query({ intervallo })).ok, false)
+      }
+      assert.equal((await query({ periodo: 'all' })).ok, false)
+    })
+  } finally { await rimuoviDbFinto(file) }
+})

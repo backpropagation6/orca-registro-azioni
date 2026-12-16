@@ -37,6 +37,11 @@ export interface Messaggi {
   tuttiWorkspace: string
   senzaProgetto: string
   senzaWorkspace: string
+  dal: string
+  al: string
+  applica: string
+  dateNonValide: string
+  formatoData: string
   periodo: string
   periodi: Record<import('./protocol').Periodo, string>
   precedenti: string
@@ -141,8 +146,13 @@ const it: Messaggi = {
   tuttiWorkspace: 'Tutti i workspace',
   senzaProgetto: 'Progetto sconosciuto',
   senzaWorkspace: 'Workspace sconosciuto',
+  dal: 'Da',
+  al: 'A',
+  applica: 'Applica',
+  dateNonValide: 'Controlla date e orari. La fine deve essere uguale o successiva all’inizio.',
+  formatoData: 'Ora locale · GG/MM/AAAA HH:MM · minuto finale incluso',
   periodo: 'Periodo',
-  periodi: { '24h': 'Ultime 24 ore', '7d': 'Ultimi 7 giorni', '30d': 'Ultimi 30 giorni', all: 'Tutto lo storico' },
+  periodi: { '24h': 'Ultime 24 ore', '7d': 'Ultimi 7 giorni', '30d': 'Ultimi 30 giorni', all: 'Tutto lo storico', custom: 'Personalizzato' },
   precedenti: 'Più recenti',
   successive: 'Più vecchie',
   aggiorna: 'Aggiorna',
@@ -239,8 +249,13 @@ const en: Messaggi = {
   tuttiWorkspace: 'All workspaces',
   senzaProgetto: 'Unknown project',
   senzaWorkspace: 'Unknown workspace',
+  dal: 'From',
+  al: 'To',
+  applica: 'Apply',
+  dateNonValide: 'Check the dates and times. The end must be at or after the start.',
+  formatoData: 'Local time · YYYY-MM-DD HH:MM · final minute included',
   periodo: 'Time range',
-  periodi: { '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days', all: 'All time' },
+  periodi: { '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days', all: 'All time', custom: 'Custom' },
   precedenti: 'Newer',
   successive: 'Older',
   aggiorna: 'Refresh',

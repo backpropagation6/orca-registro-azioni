@@ -5,7 +5,7 @@
 // non c'è rete, non si scrive nulla. Le query sono la copia, in TypeScript, di quelle di
 // collector/ingest.py (lo schema del database): se lì cambia lo schema, va aggiornato anche qui.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { MAX_RICERCA, periodoValido, type FiltriTimeline } from './protocol'
+import { estremi, MAX_RICERCA, periodoValido, type FiltriTimeline } from './protocol'
 import type { Deleghe, PassoDelega, Azione, Errore, PrefissiPercorso, Riga, RigaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, linguaValida, testi } from './testi'
 
@@ -178,9 +178,16 @@ export function timeline(
 ): RispostaTimeline {
   const periodo = filtri.periodo ?? '24h'
   const giorni = { '24h': 1, '7d': 7, '30d': 30 }
-  const da = periodo === 'all' ? null : new Date(adesso.getTime() - giorni[periodo] * FINESTRA_MS).toISOString()
+  const limiti = periodo === 'custom' ? estremi(filtri.intervallo) : null
+  if (periodo === 'custom' && !limiti) throw new Error(testi(filtri.lingua ?? 'en').dateNonValide)
+  const da = periodo === 'all' ? null : periodo === 'custom' ? limiti!.da
+    : new Date(adesso.getTime() - giorni[periodo] * FINESTRA_MS).toISOString()
   const w = [da === null ? '1' : 'ts >= ?']
   const p: unknown[] = da === null ? [] : [da]
+  if (limiti) {
+    w.push('ts < ?')
+    p.push(limiti.finoEscluso)
+  }
 
   const ricerca = filtri.ricerca?.trim()
   if (ricerca) {
@@ -300,6 +307,7 @@ export function timeline(
     conteggi: { ...conteggi },
     oggi: tsLocale(adesso.toISOString(), fuso).slice(0, 10),
     da,
+    ...(limiti ? { finoEscluso: limiti.finoEscluso } : {}),
     generatoAl: adesso.toISOString()
   }
 }
@@ -551,6 +559,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     const workspace = input?.workspace
     const ricerca = input?.ricerca
     const periodo = input?.periodo
+    const intervallo = input?.intervallo
+    if (periodo === 'custom' ? !estremi(intervallo) : intervallo !== undefined) {
+      return { ok: false as const, errore: testi(lingua).dateNonValide }
+    }
     const pagina = input?.pagina
     if (agente === null || esito === null ||
         [progetto, workspace].some(v => v !== undefined && (typeof v !== 'string' || !/^(unknown|[a-f0-9]{32})$/.test(v))) ||
@@ -567,7 +579,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       // Read counts and rows from the same snapshot if an import finishes mid-query.
       db.exec('BEGIN')
       try {
-        const filtri = { agente, esito, ricerca, periodo, pagina, progetto, workspace, lingua, soloProblemi: soloProblemi === true }
+        const filtri = { agente, esito, ricerca, periodo, intervallo, pagina, progetto, workspace, lingua, soloProblemi: soloProblemi === true }
         return { ...timeline(db, filtri, new Date(), undefined, digest), prefissi }
       } finally {
         db.exec('ROLLBACK')

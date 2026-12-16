@@ -476,3 +476,49 @@ test('delegations: open parent, follow child and return to the original page', a
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
+
+test('custom dates: apply explicitly, retain filters, reset page, reject impossible dates', async () => {
+  const chiamate = { timeline: [] as object[], apertura: [] as object[] }
+  const view = await mount(panel, {
+    host: finto(chiamate, false, false, true), locale: 'it-IT',
+    persisted: { plugin: { agente: 'claude:desktop' } }
+  })
+  await view.select({ label: 'Periodo' }, 'custom')
+  await view.press({ text: 'Più vecchie' })
+  const before = chiamate.timeline.length
+  await view.type({ label: 'Da' }, '31/02/2026 10:00', { replace: true })
+  await view.type({ label: 'A' }, '16/12/2026 10:30', { replace: true })
+  await view.press({ text: 'Applica' })
+  assert.equal(chiamate.timeline.length, before)
+  assert.match(JSON.stringify(view.tree()), /Controlla date e orari/)
+  await view.type({ label: 'Da' }, '16/12/2026 10:10', { replace: true })
+  await view.press({ text: 'Applica' })
+  const expected = { agente: 'claude:desktop', soloProblemi: true, periodo: 'custom',
+    intervallo: { inizio: '2026-12-16 10:10', fine: '2026-12-16 10:30' } }
+  assert.deepEqual(chiamate.timeline.at(-1), expected)
+  await view.type({ label: 'A' }, '15/12/2026 10:30', { replace: true })
+  await view.press({ label: 'Aggiorna' })
+  assert.deepEqual(chiamate.timeline.at(-1), expected)
+  await view.select({ label: 'Periodo' }, 'all')
+  assert.deepEqual(chiamate.timeline.at(-1), { agente: 'claude:desktop', soloProblemi: true, periodo: 'all' })
+  await view.select({ label: 'Periodo' }, 'custom')
+  assert.deepEqual(chiamate.timeline.at(-1), expected)
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('custom dates restored in English, damaged settings fall back to 24h', async () => {
+  const intervallo = { inizio: '2024-02-29 12:00', fine: '2024-02-29 12:30' }
+  for (const valid of [true, false]) {
+    const chiamate = { timeline: [] as object[], apertura: [] as object[] }
+    const view = await mount(panel, { host: finto(chiamate), locale: 'en-US',
+      persisted: { plugin: { periodo: 'custom', intervallo: valid ? intervallo : {} } } })
+    assert.deepEqual(chiamate.timeline[0], valid ? { periodo: 'custom', intervallo, soloProblemi: true } : { soloProblemi: true })
+    if (valid) {
+      await view.type({ label: 'To' }, '2024-02-29 13:15', { replace: true, submit: true })
+      assert.deepEqual(chiamate.timeline.at(-1), { periodo: 'custom', soloProblemi: true,
+        intervallo: { ...intervallo, fine: '2024-02-29 13:15' } })
+    }
+    await view.unmount()
+  }
+})

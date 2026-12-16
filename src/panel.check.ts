@@ -17,5 +17,6 @@ export default defineCheck({
   'db finto': { settings: { dbPath: finto } },
   'db finto, oltre 200 righe': { settings: { dbPath: molte } },
   'history with pages': { settings: { dbPath: molte }, persisted: { plugin: { periodo: 'all', vista: '__tutte__' } } },
+  'custom range': { settings: { dbPath: finto }, persisted: { plugin: { periodo: 'custom', intervallo: { inizio: '2026-01-01 00:00', fine: '2026-12-31 23:59' } } } },
   'db assente': { settings: { dbPath: '/path/that/does/not/exist/azioni.db' } }
 })

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Filter the timeline by a saved custom local date and time range, including the final minute.
 - Trace verified Claude Code and Codex delegations from a child action to its callers and back. Run the updated collector to index available history.
 - Filter actions by project and workspace using recorded Orca metadata and working directories. Older registries remain readable without migration.
 - Search stored commands, file paths and URLs within the timeline. Counts and pages reflect matches. Clearing the search keeps other filters.

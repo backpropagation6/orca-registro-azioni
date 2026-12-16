@@ -6,7 +6,9 @@
 
 **Which agent tried to push? Did it succeed?** Open the action in Orca to see the tool, target, session and outcome. In the example above, Codex tried to run `git push`. The request was denied (`negato`).
 
-The timeline opens on **Problems** from the last 24 hours. Choose **Last 24 hours**, **Last 7 days**, **Last 30 days** or **All time**. Orca remembers your choice. Each rolling window ends at the latest refresh.
+The timeline opens on **Problems** from the last 24 hours. Choose **Last 24 hours**, **Last 7 days**, **Last 30 days**, **All time** or **Custom**. Orca remembers your choice. Each rolling window ends at the latest refresh.
+
+**[Custom range](docs/custom-range.png)** uses local time. Enter both dates as `YYYY-MM-DD HH:MM` and press **Apply** or Enter. Both minutes are included. For a full day, use `00:00` through `23:59`. Refresh uses the last applied values. A nonexistent local minute is rejected. A repeated minute during the autumn clock change refers to its first occurrence.
 
 Switch to **All** to include successful actions. Use **Older** and **Newer** to browse filtered results in pages of 200. The range only applies to the timeline. URL search is independent and the panel reads the registry without changing it.
 

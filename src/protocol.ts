@@ -1,9 +1,35 @@
 // Contratto pannello <-> worker, dichiarato una volta: src/panel.tsx e src/worker.ts lo leggono.
 export const MAX_RICERCA = 500
-export const periodi = ['24h', '7d', '30d', 'all'] as const
+export const periodi = ['24h', '7d', '30d', 'all', 'custom'] as const
 export type Periodo = typeof periodi[number]
 export function periodoValido(v: unknown): v is Periodo {
   return periodi.some((p) => p === v)
+}
+
+export interface Intervallo {
+  inizio: string
+  fine: string
+}
+
+export function minutoLocale(d: Date): string {
+  const due = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())} ${due(d.getHours())}:${due(d.getMinutes())}`
+}
+
+// Round-trip to reject impossible dates and minutes skipped by the local DST transition.
+function istante(v: unknown): number {
+  if (typeof v !== 'string' || !/^[1-9]\d{3}-\d\d-\d\d \d\d:\d\d$/.test(v)) return NaN
+  const d = new Date(v.replace(' ', 'T') + ':00')
+  return minutoLocale(d) === v ? d.getTime() : NaN
+}
+
+export function estremi(v: unknown) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const { inizio, fine } = v as Intervallo
+  const a = istante(inizio)
+  const b = istante(fine)
+  if (!(a <= b) || new Date(b + 60000).getUTCFullYear() > 9999) return null
+  return { da: new Date(a).toISOString(), finoEscluso: new Date(b + 60000).toISOString() }
 }
 
 export interface Ambito {
@@ -19,6 +45,7 @@ export interface FiltriTimeline {
   soloProblemi?: boolean
   ricerca?: string
   periodo?: Periodo
+  intervallo?: Intervallo
   pagina?: number
   lingua?: LinguaUi
 }
@@ -132,6 +159,7 @@ export interface RispostaTimeline {
   prefissi?: PrefissiPercorso
   /** ISO UTC dell'inizio della finestra, null per tutto lo storico. */
   da: string | null
+  finoEscluso?: string
   pagina?: number
   generatoAl: string
 }

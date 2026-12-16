@@ -6,7 +6,9 @@
 
 **Chi ha provato a fare push? E com’è andata?** Apri l’azione in Orca e trovi lo strumento, il bersaglio, la sessione e l’esito. Nell’esempio qui sopra Codex ha provato a eseguire `git push` e la richiesta è stata negata.
 
-Alla prima apertura la timeline mostra i **Problemi** delle ultime 24 ore. Scegli **Ultime 24 ore**, **Ultimi 7 giorni**, **Ultimi 30 giorni** o **Tutto lo storico**. Orca ricorda il periodo. Gli intervalli si calcolano a ritroso dal momento dell’aggiornamento.
+Alla prima apertura la timeline mostra i **Problemi** delle ultime 24 ore. Scegli **Ultime 24 ore**, **Ultimi 7 giorni**, **Ultimi 30 giorni**, **Tutto lo storico** o **Personalizzato**. Orca ricorda il periodo. Gli intervalli si calcolano a ritroso dal momento dell’aggiornamento.
+
+**[Personalizzato](docs/custom-range.png)** usa l’ora locale. Inserisci le due date nel formato `GG/MM/AAAA HH:MM`, poi premi **Applica** o Invio. Sono inclusi entrambi i minuti. Per un giorno intero scegli dalle `00:00` alle `23:59`. L’aggiornamento mantiene gli ultimi valori applicati. Il pannello rifiuta gli orari inesistenti. Quando l’orologio torna indietro, un minuto ripetuto indica la prima occorrenza.
 
 Passa a **Tutte** per includere le azioni riuscite. Con **Più vecchie** e **Più recenti** sfogli i risultati filtrati in pagine da 200 azioni. Il periodo riguarda solo la timeline. La ricerca per URL resta indipendente e il pannello legge il registro senza modificare i dati.
 

@@ -31,7 +31,7 @@ import {
   env,
   type PanelContext
 } from 'orca'
-import { MAX_RICERCA, periodi, periodoValido, type FiltriTimeline } from './protocol'
+import { estremi, minutoLocale, type Intervallo, MAX_RICERCA, periodi, periodoValido, type FiltriTimeline } from './protocol'
 import type { PassoDelega, Ambito, Azione, Errore, PrefissiPercorso, RigaApertura, RispostaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, testi } from './testi'
 
@@ -47,9 +47,13 @@ const timeline = atom<StatoTimeline>(null)
 const inCaricamento = atom(false)
 // Filtri e scheda restano fra un'apertura e l'altra del pannello (come nei template di Orca).
 const fPeriodo = atom('periodo', '24h', { persist: 'plugin' })
+const applicato = atom<Intervallo | null>('intervallo', null, { persist: 'plugin' })
+const modifica = atom<Intervallo | null>(null)
+const dataErrata = atom(false)
+
 function periodoScelto() {
   const v = read(fPeriodo)
-  return periodoValido(v) ? v : '24h'
+  return periodoValido(v) && (v !== 'custom' || estremi(read(applicato))) ? v : '24h'
 }
 // The selected labels stay visible even when the time range or query returns no matches.
 const fProgetto = atom<Ambito | null>(null)
@@ -121,6 +125,7 @@ export async function carica(pagina?: number): Promise<void> {
     if (read(ricerca)) input.ricerca = read(ricerca)
     const periodo = periodoScelto()
     if (periodo !== '24h') input.periodo = periodo
+    if (periodo === 'custom') input.intervallo = read(applicato)!
     if (indice > 0) input.pagina = indice
     const progetto = read(fProgetto)
     const workspace = read(fWorkspace)
@@ -512,6 +517,56 @@ function ErroreRegistro(props: { titolo: string; errore: string; riprova: () => 
   )
 }
 
+function formatoCampo(v: string) {
+  return linguaCorrente === 'it' ? v.replace(/^(\d{4})-(\d\d)-(\d\d)/, '$3/$2/$1') : v
+}
+
+function normalizza(v: string) {
+  const data = v.trim()
+  return linguaCorrente === 'it' ? data.replace(/^(\d\d)\/(\d\d)\/(\d{4}) /, '$3-$2-$1 ') : data
+}
+
+function PeriodoPersonalizzato() {
+  const attivo = read(applicato)!
+  const valori = read(modifica) ?? attivo
+  function conferma(date: Intervallo) {
+    if (!estremi(date)) {
+      set(dataErrata, true)
+      return
+    }
+    set(applicato, date)
+    set(modifica, null)
+    set(dataErrata, false)
+    set(chiusi, [])
+    void carica(0)
+  }
+  function campo(k: keyof Intervallo, label: string) {
+    function aggiorna(v: string) {
+      const date = { ...(read(modifica) ?? attivo), [k]: normalizza(v) }
+      set(modifica, date)
+      set(dataErrata, false)
+      return date
+    }
+    return (
+      <Input key={k} label={label} defaultValue={formatoCampo(valori[k])}
+        maxLength={24} invalid={read(dataErrata)} onChange={(v) => { aggiorna(v) }}
+        onSubmit={(v) => conferma(aggiorna(v))} />
+    )
+  }
+  return (
+    <Stack gap="xs">
+      <Text muted size="xs">{T().formatoData}</Text>
+      {campo('inizio', T().dal)}
+      {campo('fine', T().al)}
+      {read(dataErrata) && <Text tone="danger" size="sm">{T().dateNonValide}</Text>}
+      <Row gap="xs" wrap>
+        <Button size="sm" variant="outline" onPress={() => conferma(read(modifica) ?? attivo)}>{T().applica}</Button>
+        {read(modifica) && <Text muted size="xs">{formatoCampo(attivo.inizio)} → {formatoCampo(attivo.fine)}</Text>}
+      </Row>
+    </Stack>
+  )
+}
+
 function BloccoTimeline() {
   const t = read(timeline)
   if (t === null) return <Skeleton lines={4} label={T().caricamentoTimeline} />
@@ -529,11 +584,18 @@ function BloccoTimeline() {
         options={periodi.map((value) => ({ value, label: T().periodi[value] }))}
         onChange={(v) => {
           if (!periodoValido(v)) return
+          if (v === 'custom' && !estremi(read(applicato))) {
+            const fine = minutoLocale(new Date())
+            set(applicato, { inizio: fine.slice(0, 10) + ' 00:00', fine })
+          }
+          set(modifica, null)
+          set(dataErrata, false)
           set(fPeriodo, v)
           set(chiusi, [])
           void carica(0)
         }}
       />
+      {periodoScelto() === 'custom' && PeriodoPersonalizzato()}
       <Row gap="xs">
         <Input
           key={`query-${read(versioneCampo)}`}
