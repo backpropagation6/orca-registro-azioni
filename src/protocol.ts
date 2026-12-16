@@ -138,6 +138,13 @@ export type LinguaUi = 'it' | 'en'
 
 export type Errore = { ok: false; errore: string }
 
+export interface StatisticaAgente {
+  agente: string
+  totale: number
+  problemi: number
+  esiti: Record<string, number>
+}
+
 export interface RispostaTimeline {
   ok: true
   /** Le più recenti per prime, al massimo `limite`. */
@@ -146,6 +153,8 @@ export interface RispostaTimeline {
   totale: number
   /** Quante azioni ci sono nella finestra dopo la ricerca, prima dei filtri agente ed esito. */
   totaleFinestra: number
+  /** Same scope as totaleFinestra, across all pages, agents and outcomes. */
+  statistiche?: StatisticaAgente[]
   limite: number
   progetti?: Ambito[]
   workspace?: Ambito[]

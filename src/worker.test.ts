@@ -468,6 +468,9 @@ test('project scope: inferred roots, explicit Orca metadata, ambiguity and missi
       assert.equal(scoped.righe.length, 7)
       const combined = await query({ progetto, workspace: fix, soloProblemi: true, ricerca: 'git' })
       assert.equal(combined.totale, 1)
+      assert.deepEqual(combined.statistiche, [
+        { agente: 'claude-subagent:verificatore', totale: 1, problemi: 1, esiti: { negato: 1 } }
+      ])
       assert.equal(combined.righe[0].id, 4)
       assert.equal((await query({ progetto: 'unknown' })).totale, 1)
       assert.equal((await query({ workspace: 'unknown', periodo: '24h' })).totale, 0)
@@ -611,6 +614,30 @@ test('export: multiline targets, spreadsheet formulas, deduplicated URLs and Pro
       assert.deepEqual(rows.map((x: any) => x.id), [4, 3])
       assert.equal(rows[1].target, target)
       assert.deepEqual(rows[1].urls, ['https://example.it/blog'])
+    })
+  } finally { await rimuoviDbFinto(file) }
+})
+
+test('agent statistics: whole scope before agent, outcome and pagination, including missing values', async () => {
+  const file = await creaDbFinto({ extraOk: 205 })
+  try {
+    const sqlite = 'node:sqlite'
+    const { DatabaseSync } = await import(sqlite)
+    const db = new DatabaseSync(file)
+    db.exec("UPDATE azioni SET agente=NULL, esito=NULL WHERE id=100")
+    db.close()
+    await conWorker(file, async w => {
+      const t: any = await w.request('registro.timeline', { agente: AGENTE_SENTINELLA, esito: 'ok', pagina: 1 })
+      assert.equal(t.righe.length, 5)
+      assert.equal(t.totaleFinestra, 208)
+      assert.deepEqual(t.statistiche, [
+        { agente: AGENTE_SENTINELLA, totale: 206, problemi: 1, esiti: { errore: 1, ok: 205 } },
+        { agente: '', totale: 1, problemi: 1, esiti: { 'senza-esito': 1 } },
+        { agente: 'claude-subagent:verificatore', totale: 1, problemi: 1, esiti: { negato: 1 } }
+      ])
+      const all: any = await w.request('registro.timeline', { periodo: 'all', soloProblemi: true })
+      assert.equal(all.statistiche.at(-1).agente, 'vecchio:fuori-finestra')
+      assert.equal(all.statistiche.at(-1).problemi, 0)
     })
   } finally { await rimuoviDbFinto(file) }
 })

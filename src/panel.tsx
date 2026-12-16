@@ -447,7 +447,7 @@ function Riepilogo(props: { t: RispostaTimeline }) {
   const c = props.t.conteggi
   const tutte = Object.values(c).reduce((a, b) => a + b, 0)
   const problemi = tutte - (c.ok ?? 0)
-  const agenti = props.t.agenti.length
+  const agenti = props.t.statistiche?.length ?? props.t.agenti.length
   return (
     <Row gap="xs" wrap align="center">
       <Text weight="semibold" tone={problemi > 0 ? 'danger' : undefined}>
@@ -503,6 +503,49 @@ function Viste(props: { t: RispostaTimeline }) {
         </Box>
       ))}
     </Box>
+  )
+}
+
+const agentiVisibili = atom(0)
+
+function Statistiche(t: RispostaTimeline) {
+  const elenco = t.statistiche
+  if (!elenco?.length) return null
+  const n = read(agentiVisibili)
+  return (
+    <Stack gap="xs">
+      <Button size="sm" variant="outline" onPress={() => set(agentiVisibili, n ? 0 : 5)}>
+        {n ? T().nascondiStatistiche : T().statistiche}
+      </Button>
+      {n > 0 && (
+        <Stack gap="sm">
+          <Text muted size="xs">{T().ambitoStatistiche}</Text>
+          {elenco.slice(0, n).map(({ agente, totale, problemi, esiti }, i) => (
+            <Box key={`stats-${i}`} border radius="md" padding="sm" gap="xs">
+              <Text weight="semibold">{agente || T().anonimo}</Text>
+              <Row gap="xs" wrap align="center">
+                <Text size="sm" tone={problemi ? 'danger' : 'success'}>
+                  {T().problema(migliaia(problemi)) + ' ' + T().suTotale(migliaia(totale))}
+                </Text>
+                {!!agente && agente !== TUTTI && (
+                  <Button key={`stat-agent-${i}`} size="sm" variant="outline" disabled={read(inCaricamento)} onPress={() => {
+                    set(fAgente, agente)
+                    set(agentiVisibili, 0)
+                    set(chiusi, [])
+                    scegliVista(TUTTE)
+                  }}>{T().vediAzioni}</Button>
+                )}
+              </Row>
+              <Text muted size="xs">{Object.entries(esiti).sort(([a], [b]) => a.localeCompare(b))
+                .map(([e, valore]) => e + ' ' + migliaia(valore)).join(' · ')}</Text>
+            </Box>
+          ))}
+          {n < elenco.length && (
+            <Button size="sm" variant="ghost" onPress={() => set(agentiVisibili, n + 5)}>{T().altriAgenti}</Button>
+          )}
+        </Stack>
+      )}
+    </Stack>
   )
 }
 
@@ -697,6 +740,7 @@ function BloccoTimeline() {
       {FiltroAmbito(t, true)}
       {FiltroAmbito(t, false)}
       {Riepilogo({ t })}
+      {Statistiche(t)}
       {Viste({ t })}
       <Select
         label={T().agente}

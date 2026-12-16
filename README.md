@@ -42,6 +42,10 @@ Update the collector too and run `python3 collector/ingest.py`. This also indexe
 
 The local `deleghe` table stores only pairs of action keys. Older registries remain readable. Missing sources, other formats or ambiguous evidence can leave actions unlinked. The chain identifies the launch of the subagent without reconstructing the original prompt.
 
+### Compare agents
+
+Open **Agent statistics** to see totals and outcomes across every page in the selected period, search, project and workspace. The comparison includes all agents and outcomes even when the timeline shows a single agent or only problems. Agents with the most problems appear first. Problems include denied actions and missing outcomes as well as errors. Choose **View all actions** to inspect one agent while keeping the same scope.
+
 ### Export filtered actions
 
 Select **CSV** or **JSON** in the timeline. Check the action count, then choose **Save CSV** or **Save JSON** and pick a destination in Orca. The export includes all pages matching the applied filters, newest first. Switch from **Problems** to **All** to include successful actions. Narrow the filters if the file exceeds 64 MiB.

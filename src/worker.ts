@@ -7,7 +7,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { estremi, MAX_RICERCA, periodoValido, type FiltriTimeline } from './protocol'
 import { senzaPrefissi } from './paths'
-import type { Formato, Parte, Deleghe, PassoDelega, Azione, Errore, PrefissiPercorso, Riga, RigaApertura, RispostaTimeline } from './protocol'
+import type { StatisticaAgente, Formato, Parte, Deleghe, PassoDelega, Azione, Errore, PrefissiPercorso, Riga, RigaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, linguaValida, testi } from './testi'
 
 export const DB_PREDEFINITO = '~/.local/state/registro-azioni/azioni.db'
@@ -216,6 +216,7 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
   }
 
   // One aggregation for the global totals, filter options and per-agent outcome counts.
+  const statistiche = new Map<string, StatisticaAgente>()
   const agenti = new Set<string>()
   const esiti = new Set<string>()
   const conteggi: Record<string, number> = Object.create(null)
@@ -237,8 +238,16 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
     totaleFinestra += n
     if (agente) agenti.add(agente)
     if (esito) esiti.add(esito)
-    if (filtri.agente && agente !== filtri.agente) continue
     const chiave = esito || SENZA_ESITO
+    let stat = statistiche.get(agente)
+    if (!stat) {
+      stat = { agente, totale: 0, problemi: 0, esiti: Object.create(null) }
+      statistiche.set(agente, stat)
+    }
+    stat.totale += n
+    if (chiave !== 'ok') stat.problemi += n
+    stat.esiti[chiave] = (stat.esiti[chiave] ?? 0) + n
+    if (filtri.agente && agente !== filtri.agente) continue
     conteggi[chiave] = (conteggi[chiave] ?? 0) + n
     if (filtri.soloProblemi && chiave === 'ok') continue
     if (!filtri.esito || filtri.esito === chiave) totale += n
@@ -266,7 +275,7 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
     p.push(filtri.esito)
   }
   const where = w.join(' AND ')
-  return { where, p, cartella, orca, ambito, agenti, esiti, conteggi, totaleFinestra, totale, progetti, workspace, da, limiti }
+  return { where, p, cartella, orca, ambito, agenti, esiti, statistiche, conteggi, totaleFinestra, totale, progetti, workspace, da, limiti }
 }
 
 export function timeline(
@@ -276,7 +285,7 @@ export function timeline(
   fuso?: string,
   digest: (key: string) => string = key => key
 ): RispostaTimeline {
-  const { where, p, agenti, esiti, conteggi, totaleFinestra, totale, progetti, workspace, da, limiti } =
+  const { where, p, agenti, esiti, statistiche, conteggi, totaleFinestra, totale, progetti, workspace, da, limiti } =
     selezione(db, filtri, adesso, digest)
   const pagina = Math.min(filtri.pagina ?? 0, Math.max(0, Math.ceil(totale / LIMITE_RIGHE) - 1))
   const indicatori = indiceDeleghe(db)
@@ -310,6 +319,9 @@ export function timeline(
     pagina,
     progetti: opzioniAmbito(progetti, testi(filtri.lingua ?? 'en').senzaProgetto),
     workspace: opzioniAmbito(workspace, testi(filtri.lingua ?? 'en').senzaWorkspace),
+    statistiche: [...statistiche.values()].sort((a, b) =>
+      b.problemi - a.problemi || b.totale - a.totale || a.agente.localeCompare(b.agente))
+      .map(s => ({ ...s, esiti: { ...s.esiti } })),
     agenti: [...agenti].sort(),
     esiti: [...esiti].sort(),
     conteggi: { ...conteggi },

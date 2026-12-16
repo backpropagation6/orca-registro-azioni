@@ -71,6 +71,13 @@ export interface Messaggi {
   suAzioni: (azioni: string, agenti: number) => string
   vistaProblemi: (n: string) => string
   vistaTutte: (n: string) => string
+  statistiche: string
+  nascondiStatistiche: string
+  ambitoStatistiche: string
+  anonimo: string
+  vediAzioni: string
+  altriAgenti: string
+  suTotale: (n: string) => string
   tuttiAgenti: string
   agente: string
   aggiornatoAlle: (ora: string) => string
@@ -187,6 +194,13 @@ const it: Messaggi = {
   suAzioni: (azioni, agenti) => `su ${azioni} azioni · ${agenti === 1 ? '1 agente' : `${agenti} agenti`}`,
   vistaProblemi: (n) => `Problemi ${n}`,
   vistaTutte: (n) => `Tutte ${n}`,
+  statistiche: 'Statistiche per agente',
+  nascondiStatistiche: 'Nascondi statistiche',
+  ambitoStatistiche: 'Tutti gli agenti e gli esiti per periodo, ricerca, progetto e workspace selezionati. I problemi includono ogni esito diverso da ok.',
+  anonimo: 'Agente sconosciuto',
+  vediAzioni: 'Vedi tutte le azioni',
+  altriAgenti: 'Mostra altri agenti',
+  suTotale: n => 'su ' + n,
   tuttiAgenti: 'Tutti gli agenti',
   agente: 'Agente',
   aggiornatoAlle: (ora) => `✓ Aggiornato alle ${ora}`,
@@ -299,6 +313,13 @@ const en: Messaggi = {
   suAzioni: (azioni, agenti) => `of ${azioni} actions · ${agenti === 1 ? '1 agent' : `${agenti} agents`}`,
   vistaProblemi: (n) => `Problems ${n}`,
   vistaTutte: (n) => `All ${n}`,
+  statistiche: 'Agent statistics',
+  nascondiStatistiche: 'Hide statistics',
+  ambitoStatistiche: 'All agents and outcomes for the selected period, search, project and workspace. Problems include every non-OK outcome.',
+  anonimo: 'Unknown agent',
+  vediAzioni: 'View all actions',
+  altriAgenti: 'Show more agents',
+  suTotale: n => 'of ' + n,
   tuttiAgenti: 'All agents',
   agente: 'Agent',
   aggiornatoAlle: (ora) => `✓ Updated at ${ora}`,

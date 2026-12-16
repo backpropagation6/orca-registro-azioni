@@ -1,6 +1,7 @@
 // `orca plugin test .` esegue questo in Node. Il worker è sostituito da dati finti: nessun database.
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
+import type { StatisticaAgente } from './protocol'
 import { linguaDa, MESSAGGI } from './testi'
 
 const riga = (id: number, agente: string, esito: string, url = '') => ({
@@ -47,6 +48,10 @@ function finto(chiamate: { timeline: object[]; apertura: object[]; lingue?: unkn
           totale: paginato ? 201 : righe.length,
           pagina: (input as { pagina?: number }).pagina ?? 0,
           totaleFinestra: tutte.length,
+          statistiche: [
+            { agente: 'claude:desktop', totale: 2, problemi: 1, esiti: { negato: 1, ok: 1 } },
+            { agente: 'codex:tui', totale: 1, problemi: 0, esiti: { ok: 1 } }
+          ] as StatisticaAgente[],
           limite: 200,
           progetti: [{ value: 'p1', label: 'Demo' }, { value: 'p2', label: 'Docs' }],
           workspace: [{ value: 'w1', label: 'feature' }],
@@ -554,4 +559,21 @@ test('export: confirm, invalidate on filter change, save all chunks or cancel', 
     assert.deepEqual(view.errors, [])
     await view.unmount()
   }
+})
+
+test('agent statistics: reveal breakdown and open all outcomes for one agent on page one', async () => {
+  const chiamate = { timeline: [] as object[], apertura: [] as object[] }
+  const view = await mount(panel, { host: finto(chiamate, false, false, true), locale: 'it-IT' })
+  try {
+    await view.press({ text: 'Più vecchie' })
+    assert.equal(view.findAll({ text: 'Vedi tutte le azioni' }).length, 0)
+    await view.press({ text: 'Statistiche per agente' })
+    assert.match(JSON.stringify(view.tree()), /1 problema su 2/)
+    assert.match(JSON.stringify(view.tree()), /negato 1 · ok 1/)
+    await view.press({ testId: 'stat-agent-0' })
+    assert.deepEqual(chiamate.timeline.at(-1), { agente: 'claude:desktop' })
+    assert.deepEqual(chiavi(view, 't'), ['t3', 't1'])
+    assert.ok(view.find({ text: 'Statistiche per agente' }))
+    assert.deepEqual(view.errors, [])
+  } finally { await view.unmount() }
 })

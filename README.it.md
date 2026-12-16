@@ -42,6 +42,10 @@ Aggiorna anche il raccoglitore ed esegui `python3 collector/ingest.py`. Il coman
 
 La tabella locale `deleghe` contiene solo coppie di chiavi di azioni. I registri precedenti restano leggibili. Un collegamento assente può dipendere da fonti mancanti, formati diversi o prove ambigue. La catena indica chi ha avviato il subagente, senza ricostruire il testo della richiesta originale.
 
+### Confrontare gli agenti
+
+Apri **Statistiche per agente** per vedere totali ed esiti su tutte le pagine del periodo, della ricerca, del progetto e del workspace selezionati. Il confronto include tutti gli agenti e gli esiti anche quando la timeline mostra un solo agente o solo i problemi. In cima trovi chi ha più problemi. Il conteggio comprende anche le azioni negate e quelle senza esito. Con **Vedi tutte le azioni** apri la cronologia di un agente mantenendo gli altri filtri.
+
 ### Esportare le azioni filtrate
 
 Seleziona **CSV** o **JSON** nella timeline. Controlla il numero di azioni, poi scegli **Salva CSV** o **Salva JSON** e indica la destinazione in Orca. Il file include tutte le pagine che corrispondono ai filtri applicati, dalle azioni più recenti alle più vecchie. Passa da **Problemi** a **Tutte** per includere anche le azioni riuscite. Se il file supera 64 MiB, restringi i filtri.

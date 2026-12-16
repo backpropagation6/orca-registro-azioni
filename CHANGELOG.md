@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Compare action totals and outcomes by agent across all matching pages, then open an agent’s full timeline.
 - Export all filtered timeline pages to local CSV or JSON files through Orca’s save dialog.
 
 - Filter the timeline by a saved custom local date and time range, including the final minute.
