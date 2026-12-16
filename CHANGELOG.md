@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.1, 16 December 2026
+
+- Fix installation from GitHub by changing the plugin and panel ID to `registro-azioni`. Orca reserves the `orca-` prefix for official plugins.
+- Install the panel with `orca plugin install backpropagation6/orca-registro-azioni`. Orca treats it as a new plugin. Review the requested access and reapply any custom database path and hidden path prefixes. The existing database stays in place. Disable the previous panel if you see both.
+- Includes all features from 0.2.0. The collector is unchanged from 0.2.0.
+
 ## 0.2.0, 16 December 2026
 
 ### Explore the action history
