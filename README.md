@@ -2,11 +2,19 @@
 
 # Action registry for Orca
 
-[Italiano](README.it.md) · [Quick start](#quick-start) · [Privacy](#privacy) · [Tests](#development-and-tests) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
+[Italiano](README.it.md) · [Screenshots](#inside-orca) · [Quick start](#quick-start) · [Privacy](#privacy) · [Tests](#development-and-tests) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
 **Which agent tried to push? Did it succeed?** Open the action in Orca to see the tool, target, session and outcome. In the example above, Codex tried to run `git push`. The request was denied (`negato`).
 
 The read-only panel starts with **Problems** from the last 24 hours. Switch to **All** to see what happened before a failure, or search for a URL to find the actions that referenced it.
+
+## Inside Orca
+
+Orca panel screenshots with sample data. The Problems filter isolates the denied push, the failed test and the interrupted command.
+
+| All actions | Problems only |
+| --- | --- |
+| ![All actions](docs/timeline.png) | ![Problems only](docs/problems.png) |
 
 ## Quick start
 

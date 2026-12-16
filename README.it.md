@@ -2,11 +2,19 @@
 
 # Registro azioni per Orca
 
-[English](README.md) · [Guida rapida](#guida-rapida) · [Privacy](#privacy) · [Test](#sviluppo-e-test) · [Novità](CHANGELOG.md) · [MIT](LICENSE)
+[English](README.md) · [Screenshot](#il-pannello-in-orca) · [Guida rapida](#guida-rapida) · [Privacy](#privacy) · [Test](#sviluppo-e-test) · [Novità](CHANGELOG.md) · [MIT](LICENSE)
 
 **Chi ha provato a fare push? E com’è andata?** Apri l’azione in Orca e trovi lo strumento, il bersaglio, la sessione e l’esito. Nell’esempio qui sopra Codex ha provato a eseguire `git push` e la richiesta è stata negata.
 
 Il pannello è in sola lettura e si apre sui **Problemi** delle ultime 24 ore. Passa a **Tutte** per vedere cosa è successo prima di un errore, oppure cerca un URL per risalire alle azioni in cui compare.
+
+## Il pannello in Orca
+
+Catture del pannello di Orca con dati di esempio. Il filtro Problemi mostra il push negato, il test fallito e il comando interrotto.
+
+| Tutte le azioni | Solo i problemi |
+| --- | --- |
+| ![Tutte le azioni](docs/timeline.png) | ![Solo i problemi](docs/problems.png) |
 
 ## Guida rapida
 
