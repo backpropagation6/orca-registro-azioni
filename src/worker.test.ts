@@ -564,3 +564,53 @@ test('custom range: include first and last minute, exclude adjacent timestamps, 
     })
   } finally { await rimuoviDbFinto(file) }
 })
+
+test('export: all filtered pages, ordered chunks and invalid requests', async () => {
+  const file = await creaDbFinto({ extraOk: 600 })
+  try {
+    await conWorker(file, async w => {
+      const generatoAl = new Date().toISOString()
+      const input = { generatoAl, formato: 'json' as const, ricerca: 'file', agente: AGENTE_SENTINELLA, esito: 'ok', pagina: 1 }
+      let r: any = await w.request('registro.esporta', input)
+      assert.equal(r.totale, 600)
+      assert.ok(r.prossimo)
+      let data = r.dati
+      const token = r.prossimo
+      assert.equal((await w.request('registro.parte', { token: 'wrong' }) as any).ok, false)
+      while (r.prossimo) {
+        r = await w.request('registro.parte', { token: r.prossimo })
+        assert.equal(r.ok, true)
+        data += r.dati
+      }
+      const rows = JSON.parse(data)
+      assert.deepEqual(rows.map((x: any) => x.id), Array.from({ length: 600 }, (_, i) => i + 100))
+      assert.equal((await w.request('registro.parte', { token }) as any).ok, false)
+      for (const bad of [{ formato: 'xml' }, { generatoAl: 'bad' }, { periodo: 'custom' }, { workspace: 'bad' }]) {
+        assert.equal((await w.request('registro.esporta', { ...input, ...bad } as any) as any).ok, false)
+      }
+    })
+  } finally { await rimuoviDbFinto(file) }
+})
+
+test('export: multiline targets, spreadsheet formulas, deduplicated URLs and Problems', async () => {
+  const file = await creaDbFinto()
+  try {
+    const sqlite = 'node:sqlite'
+    const { DatabaseSync } = await import(sqlite)
+    const db = new DatabaseSync(file)
+    const target = '  =SUM(1,2) "demo"\n' + 'x'.repeat(320)
+    db.prepare('UPDATE azioni SET bersaglio=? WHERE id=3').run(target)
+    db.close()
+    await conWorker(file, async w => {
+      const input = { generatoAl: new Date().toISOString(), soloProblemi: true }
+      const csv: any = await w.request('registro.esporta', { ...input, formato: 'csv' })
+      assert.ok(csv.dati.startsWith('\uFEFFid,timestamp_utc,'))
+      assert.ok(csv.dati.includes('"\'  =SUM(1,2) ""demo""\n'))
+      const json: any = await w.request('registro.esporta', { ...input, formato: 'json' })
+      const rows = JSON.parse(json.dati)
+      assert.deepEqual(rows.map((x: any) => x.id), [4, 3])
+      assert.equal(rows[1].target, target)
+      assert.deepEqual(rows[1].urls, ['https://example.it/blog'])
+    })
+  } finally { await rimuoviDbFinto(file) }
+})

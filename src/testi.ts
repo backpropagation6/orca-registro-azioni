@@ -29,6 +29,15 @@ export interface Messaggi {
   urlNonValido: string
   // panel: general
   titolo: string
+  exportGrande: string
+  exportErrore: string
+  exportVuoto: string
+  exportTitolo: string
+  exportSalva: string
+  exportAnnulla: string
+  exportSalvato: string
+  exportAttesa: string
+  exportAvviso: (n: string) => string
   cercaTimeline: string
   cancellaRicerca: string
   nessunaCorrispondenza: string
@@ -138,6 +147,15 @@ const it: Messaggi = {
   azioneNonTrovata: (id) => `Azione ${id} non trovata: forse è stata potata dal registro.`,
   urlNonValido: 'URL non valido (testo, al massimo 2000 caratteri).',
   titolo: 'Registro azioni',
+  exportGrande: 'Il file supera 64 MiB. Restringi i filtri.',
+  exportErrore: 'Esportazione non riuscita. Riprova.',
+  exportVuoto: 'Nessuna azione da esportare.',
+  exportTitolo: 'Esporta risultati',
+  exportSalva: 'Salva',
+  exportAnnulla: 'Annulla',
+  exportSalvato: 'File salvato.',
+  exportAttesa: 'Esportazione in corso…',
+  exportAvviso: n => `Azioni incluse · ${n}. Comandi, percorsi e URL possono contenere dati sensibili.`,
   cercaTimeline: 'Comando, file o URL',
   cancellaRicerca: 'Cancella ricerca',
   nessunaCorrispondenza: 'Nessun risultato in questo periodo',
@@ -241,6 +259,15 @@ const en: Messaggi = {
   azioneNonTrovata: (id) => `Action ${id} not found: it may have been pruned from the registry.`,
   urlNonValido: 'Invalid URL (text, at most 2000 characters).',
   titolo: 'Action registry',
+  exportGrande: 'File exceeds 64 MiB. Narrow your filters.',
+  exportErrore: 'Export failed. Try again.',
+  exportVuoto: 'No actions to export.',
+  exportTitolo: 'Export results',
+  exportSalva: 'Save',
+  exportAnnulla: 'Cancel',
+  exportSalvato: 'File saved.',
+  exportAttesa: 'Exporting…',
+  exportAvviso: n => `Actions included · ${n}. Commands, paths and URLs may contain sensitive data.`,
   cercaTimeline: 'Command, file or URL',
   cancellaRicerca: 'Clear search',
   nessunaCorrispondenza: 'No matches in this time range',

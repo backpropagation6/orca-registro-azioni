@@ -175,8 +175,19 @@ export interface RispostaApertura {
   prefissi?: PrefissiPercorso
 }
 
+export type Formato = 'csv' | 'json'
+export type Parte = { ok: true; dati: string; totale: number; prossimo?: string }
+
 declare module 'orca' {
   interface PluginRequests {
+    'registro.esporta': {
+      input: FiltriTimeline & { formato: Formato; generatoAl: string }
+      output: Parte | Errore
+    }
+    'registro.parte': {
+      input: { token: string; lingua?: LinguaUi }
+      output: Parte | Errore
+    }
     /** Timeline del periodo scelto, filtri applicati prima del taglio. Sola lettura. */
     'registro.timeline': {
       /** `soloProblemi`: ogni esito diverso da `ok`, anche vuoto o assente. */

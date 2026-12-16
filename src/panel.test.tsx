@@ -18,10 +18,19 @@ const riga = (id: number, agente: string, esito: string, url = '') => ({
 const chiavi = (view: any, prefisso: string) =>
   view.findAll({ type: 'ListItem' }).map((e: any) => e.key).filter((k: any) => String(k).startsWith(prefisso))
 
-function finto(chiamate: { timeline: object[]; apertura: object[]; lingue?: unknown[] }, troncato = false, parziale = false, paginato = false) {
+function finto(chiamate: { timeline: object[]; apertura: object[]; lingue?: unknown[] }, troncato = false, parziale = false, paginato = false, esportazioni: any[] = [], stato = 'saved') {
   const tutte = [riga(3, 'claude:desktop', 'negato'), riga(2, 'codex:tui', 'ok', 'https://x.it/a'), riga(1, 'claude:desktop', 'ok')]
   return mockHost({
+    results: { 'files.saveAs': () => {
+      if (stato === 'failed') throw new Error('test')
+      return { status: stato }
+    } },
     requests: {
+      'registro.esporta': (input: any) => {
+        esportazioni.push(input)
+        return { ok: true as const, dati: 'a', totale: 201, prossimo: 'next' }
+      },
+      'registro.parte': () => ({ ok: true as const, dati: 'b', totale: 201 }),
       'registro.timeline': (richiesta: { agente?: string; esito?: string; soloProblemi?: boolean; lingua?: string }) => {
         const { lingua, ...input } = richiesta // la lingua si prova a parte: i filtri restano confrontabili
         chiamate.lingue?.push(lingua)
@@ -519,6 +528,30 @@ test('custom dates restored in English, damaged settings fall back to 24h', asyn
       assert.deepEqual(chiamate.timeline.at(-1), { periodo: 'custom', soloProblemi: true,
         intervallo: { ...intervallo, fine: '2024-02-29 13:15' } })
     }
+    await view.unmount()
+  }
+})
+
+test('export: confirm, invalidate on filter change, save all chunks or cancel', async () => {
+  for (const stato of ['saved', 'cancelled', 'failed']) {
+    const richieste: any[] = []
+    const host = finto({ timeline: [], apertura: [] }, false, false, true, richieste, stato)
+    const view = await mount(panel, { host, locale: 'it-IT' })
+    await view.press({ text: 'JSON' })
+    assert.equal(richieste[0].soloProblemi, true)
+    assert.match(JSON.stringify(view.tree()), /Azioni incluse · 201/)
+    await view.press({ testId: 'v-__tutte__' })
+    assert.ok(!view.find({ text: 'Salva JSON' }))
+    await view.press({ text: 'CSV' })
+    await view.press({ text: 'Annulla' })
+    assert.equal(host.callsOf('files.saveAs').length, 0)
+    await view.press({ text: 'CSV' })
+    assert.deepEqual(richieste.at(-1), { lingua: 'it', formato: 'csv', generatoAl: '2026-12-09T09:00:00.000Z' })
+    await view.press({ text: 'Salva CSV' })
+    assert.deepEqual(host.callsOf('files.saveAs'), [{ suggestedName: 'registro-azioni-2026-12-09.csv', mimeType: 'text/csv', data: 'ab' }])
+    assert.equal(JSON.stringify(view.tree()).includes('Esportazione non riuscita.'), stato === 'failed')
+    assert.equal(JSON.stringify(view.tree()).includes('File salvato.'), stato === 'saved')
+    assert.deepEqual(view.errors, [])
     await view.unmount()
   }
 })

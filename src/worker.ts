@@ -6,7 +6,8 @@
 // collector/ingest.py (lo schema del database): se lì cambia lo schema, va aggiornato anche qui.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { estremi, MAX_RICERCA, periodoValido, type FiltriTimeline } from './protocol'
-import type { Deleghe, PassoDelega, Azione, Errore, PrefissiPercorso, Riga, RigaApertura, RispostaTimeline } from './protocol'
+import { senzaPrefissi } from './paths'
+import type { Formato, Parte, Deleghe, PassoDelega, Azione, Errore, PrefissiPercorso, Riga, RigaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, linguaValida, testi } from './testi'
 
 export const DB_PREDEFINITO = '~/.local/state/registro-azioni/azioni.db'
@@ -25,6 +26,7 @@ const MOD_FS = 'node:fs'
 const MOD_OS = 'node:os'
 
 interface Stmt {
+  iterate(...params: unknown[]): Iterable<Record<string, unknown>>
   all(...params: unknown[]): Record<string, unknown>[]
   get(...params: unknown[]): Record<string, unknown> | undefined
 }
@@ -169,13 +171,7 @@ function opzioniAmbito(mappa: Map<string, string>, assente: string) {
   })).sort((a, b) => a.label.localeCompare(b.label))
 }
 
-export function timeline(
-  db: Db,
-  filtri: FiltriTimeline,
-  adesso: Date = new Date(),
-  fuso?: string,
-  digest: (key: string) => string = key => key
-): RispostaTimeline {
+function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: string) => string) {
   const periodo = filtri.periodo ?? '24h'
   const giorni = { '24h': 1, '7d': 7, '30d': 30 }
   const limiti = periodo === 'custom' ? estremi(filtri.intervallo) : null
@@ -270,6 +266,18 @@ export function timeline(
     p.push(filtri.esito)
   }
   const where = w.join(' AND ')
+  return { where, p, cartella, orca, ambito, agenti, esiti, conteggi, totaleFinestra, totale, progetti, workspace, da, limiti }
+}
+
+export function timeline(
+  db: Db,
+  filtri: FiltriTimeline,
+  adesso: Date = new Date(),
+  fuso?: string,
+  digest: (key: string) => string = key => key
+): RispostaTimeline {
+  const { where, p, agenti, esiti, conteggi, totaleFinestra, totale, progetti, workspace, da, limiti } =
+    selezione(db, filtri, adesso, digest)
   const pagina = Math.min(filtri.pagina ?? 0, Math.max(0, Math.ceil(totale / LIMITE_RIGHE) - 1))
   const indicatori = indiceDeleghe(db)
     ? `, EXISTS(SELECT 1 FROM deleghe d WHERE d.figlia=azioni.chiave) AS delegata,
@@ -549,42 +557,144 @@ function filtro(v: unknown): string | undefined | null {
 const linguaDi = (input: { lingua?: unknown } | undefined): Lingua =>
   linguaValida(input?.lingua) ?? LINGUA_PREDEFINITA
 
+function filtriValidati(input: FiltriTimeline): FiltriTimeline | Errore {
+  const lingua = linguaDi(input)
+  const agente = filtro(input?.agente)
+  const esito = filtro(input?.esito)
+  const soloProblemi = input?.soloProblemi
+  const progetto = input?.progetto
+  const workspace = input?.workspace
+  const ricerca = input?.ricerca
+  const periodo = input?.periodo
+  const intervallo = input?.intervallo
+  if (periodo === 'custom' ? !estremi(intervallo) : intervallo !== undefined) {
+    return { ok: false as const, errore: testi(lingua).dateNonValide }
+  }
+  const pagina = input?.pagina
+  if (agente === null || esito === null ||
+      [progetto, workspace].some(v => v !== undefined && (typeof v !== 'string' || !/^(unknown|[a-f0-9]{32})$/.test(v))) ||
+      (ricerca !== undefined && (typeof ricerca !== 'string' || ricerca.length > MAX_RICERCA || ricerca.includes('\0'))) ||
+      (periodo !== undefined && !periodoValido(periodo)) ||
+      (pagina !== undefined && (!Number.isSafeInteger(pagina) || pagina < 0)) ||
+      (soloProblemi !== undefined && typeof soloProblemi !== 'boolean')) {
+    return { ok: false as const, errore: testi(lingua).filtroNonValido }
+  }
+  return { agente, esito, ricerca, periodo, intervallo, pagina, progetto, workspace, lingua, soloProblemi: soloProblemi === true }
+}
+
+async function hashAmbito() {
+  const cryptoModule = 'node:crypto'
+  const { createHash } = await import(cryptoModule)
+  return (key: string): string => createHash('sha256').update(key).digest('hex').slice(0, 32)
+}
+
+const MAX_BYTES = 64 * 1024 * 1024
+const BLOCCO = 64 * 1024
+
+function cellaCSV(v: unknown): string {
+  const s = Array.isArray(v) ? JSON.stringify(v) : testo(v)
+  const sicuro = /^[\s\u0000-\u001f]*[=+@\-＝＋＠－]/u.test(s) || /^[\t\r\n]/.test(s) ? "'" + s : s
+  return '"' + sicuro.replace(/"/g, '""') + '"'
+}
+
+function esporta(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (k: string) => string,
+                 formato: Formato, prefissi: PrefissiPercorso, misura: (v: string) => number) {
+  const { where, p, cartella, orca, ambito, totale, progetti, workspace } = selezione(db, filtri, adesso, digest)
+  const t = testi(filtri.lingua ?? 'en')
+  const labels = (m: Map<string, string>) => new Map(opzioniAmbito(m, '').map(o => [o.value, o.label]))
+  const projects = labels(progetti)
+  const workspaces = labels(workspace)
+  const madre = indiceDeleghe(db)
+    ? '(SELECT m.id FROM deleghe d JOIN azioni m ON m.chiave=d.madre WHERE d.figlia=azioni.chiave)' : 'NULL'
+  const sql = `SELECT id, ts, runtime, sessione, agente, strumento, bersaglio, url, esito,
+    ${cartella} AS dir, ${orca} AS meta, ${madre} AS parent_id,
+    (SELECT json_group_array(u.url) FROM azioni_url u WHERE u.chiave=azioni.chiave) AS urls
+    FROM azioni WHERE ${where} ORDER BY ts DESC, id DESC`
+  const righe: string[] = []
+  let bytes = 0
+  function aggiungi(v: string) {
+    bytes += misura(v)
+    if (bytes > MAX_BYTES) throw new ErroreRegistro(t.exportGrande)
+    righe.push(v)
+  }
+  let n = 0
+  if (formato === 'json') aggiungi('[')
+  for (const r of db.prepare(sql).iterate(...p)) {
+    const ctx = ambito(r.dir, r.meta)
+    const urls = new Set<string>(JSON.parse(testo(r.urls)))
+    if (r.url) urls.add(testo(r.url))
+    const row = {
+      id: Number(r.id), timestamp_utc: testo(r.ts), runtime: testo(r.runtime), session: testo(r.sessione),
+      agent: testo(r.agente), project: projects.get(ctx.progetto) ?? '', workspace: workspaces.get(ctx.workspace) ?? '',
+      tool: testo(r.strumento), target: senzaPrefissi(testo(r.bersaglio), prefissi),
+      urls: [...urls].filter(Boolean), outcome: testo(r.esito) || SENZA_ESITO, parent_id: r.parent_id ?? null
+    }
+    if (formato === 'csv') {
+      if (!n) aggiungi('\uFEFF' + Object.keys(row).join(',') + '\r\n')
+      aggiungi(Object.values(row).map(cellaCSV).join(',') + '\r\n')
+    } else aggiungi((n ? ',\n' : '') + JSON.stringify(row))
+    n++
+  }
+  if (n !== totale) throw new ErroreRegistro(t.exportErrore)
+  if (formato === 'json') aggiungi(']')
+  return { dati: righe.join(''), totale }
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('registro.timeline', async (input) => {
-    const lingua = linguaDi(input)
-    const agente = filtro(input?.agente)
-    const esito = filtro(input?.esito)
-    const soloProblemi = input?.soloProblemi
-    const progetto = input?.progetto
-    const workspace = input?.workspace
-    const ricerca = input?.ricerca
-    const periodo = input?.periodo
-    const intervallo = input?.intervallo
-    if (periodo === 'custom' ? !estremi(intervallo) : intervallo !== undefined) {
-      return { ok: false as const, errore: testi(lingua).dateNonValide }
-    }
-    const pagina = input?.pagina
-    if (agente === null || esito === null ||
-        [progetto, workspace].some(v => v !== undefined && (typeof v !== 'string' || !/^(unknown|[a-f0-9]{32})$/.test(v))) ||
-        (ricerca !== undefined && (typeof ricerca !== 'string' || ricerca.length > MAX_RICERCA || ricerca.includes('\0'))) ||
-        (periodo !== undefined && !periodoValido(periodo)) ||
-        (pagina !== undefined && (!Number.isSafeInteger(pagina) || pagina < 0)) ||
-        (soloProblemi !== undefined && typeof soloProblemi !== 'boolean')) {
-      return { ok: false as const, errore: testi(lingua).filtroNonValido }
-    }
-    const cryptoModule = 'node:crypto'
-    const { createHash } = await import(cryptoModule)
-    const digest = (key: string): string => createHash('sha256').update(key).digest('hex').slice(0, 32)
-    return conDb(orca, lingua, (db, prefissi) => {
-      // Read counts and rows from the same snapshot if an import finishes mid-query.
+    const filtri = filtriValidati(input)
+    if ('ok' in filtri) return filtri
+    const digest = await hashAmbito()
+    return conDb(orca, linguaDi(input), (db, prefissi) => {
       db.exec('BEGIN')
       try {
-        const filtri = { agente, esito, ricerca, periodo, intervallo, pagina, progetto, workspace, lingua, soloProblemi: soloProblemi === true }
         return { ...timeline(db, filtri, new Date(), undefined, digest), prefissi }
       } finally {
         db.exec('ROLLBACK')
       }
     })
+  })
+
+  // The dialog requires a fresh press. Keep only the unsent tail in memory, briefly.
+  let coda: { token: string; nuovo: () => string; dati: string; totale: number; timer: ReturnType<typeof setTimeout> } | undefined
+  function parte(dati: string, totale: number, nuovo: () => string): Parte {
+    if (coda) clearTimeout(coda.timer)
+    coda = undefined
+    if (dati.length <= BLOCCO) return { ok: true, dati, totale }
+    const fine = /[\uD800-\uDBFF]/.test(dati[BLOCCO - 1]) ? BLOCCO - 1 : BLOCCO
+    const timer = setTimeout(() => { coda = undefined }, 30000)
+    const token = nuovo()
+    coda = { token, nuovo, dati: dati.slice(fine), totale, timer }
+    return { ok: true, dati: dati.slice(0, fine), totale, prossimo: token }
+  }
+
+  orca.panels.handle('registro.esporta', async (input) => {
+    const f = filtriValidati(input)
+    if ('ok' in f) return f
+    const lingua = linguaDi(input)
+    const data = new Date(typeof input?.generatoAl === 'string' ? input.generatoAl : NaN)
+    if (!['csv', 'json'].includes(input?.formato) || typeof input?.generatoAl !== 'string' ||
+        !Number.isFinite(data.getTime()) || data.toISOString() !== input.generatoAl) {
+      return { ok: false as const, errore: testi(lingua).filtroNonValido }
+    }
+    const digest = await hashAmbito()
+    const mod = { crypto: 'node:crypto', buffer: 'node:buffer' }
+    const { randomUUID } = await import(mod.crypto)
+    const { Buffer } = await import(mod.buffer)
+    return conDb(orca, lingua, (db, prefissi) => {
+      db.exec('BEGIN')
+      try {
+        const { dati, totale } = esporta(db, f, data, digest, input.formato, prefissi, v => Buffer.byteLength(v))
+        return parte(dati, totale, randomUUID)
+      } finally {
+        db.exec('ROLLBACK')
+      }
+    })
+  })
+
+  orca.panels.handle('registro.parte', async (input) => {
+    if (!coda || coda.token !== input?.token) return { ok: false as const, errore: testi(linguaDi(input)).exportErrore }
+    return parte(coda.dati, coda.totale, coda.nuovo)
   })
 
   orca.panels.handle('registro.azione', async (input) => {

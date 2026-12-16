@@ -42,6 +42,12 @@ Aggiorna anche il raccoglitore ed esegui `python3 collector/ingest.py`. Il coman
 
 La tabella locale `deleghe` contiene solo coppie di chiavi di azioni. I registri precedenti restano leggibili. Un collegamento assente può dipendere da fonti mancanti, formati diversi o prove ambigue. La catena indica chi ha avviato il subagente, senza ricostruire il testo della richiesta originale.
 
+### Esportare le azioni filtrate
+
+Seleziona **CSV** o **JSON** nella timeline. Controlla il numero di azioni, poi scegli **Salva CSV** o **Salva JSON** e indica la destinazione in Orca. Il file include tutte le pagine che corrispondono ai filtri applicati, dalle azioni più recenti alle più vecchie. Passa da **Problemi** a **Tutte** per includere anche le azioni riuscite. Se il file supera 64 MiB, restringi i filtri.
+
+Per ogni azione trovi data e ora UTC, sessione, agente, progetto, workspace, strumento, bersaglio registrato, URL, esito e ID dell’azione madre quando disponibile. Il JSON conserva i valori dopo l’abbreviazione dei percorsi. Il CSV in UTF-8 raccoglie gli URL in un array JSON e antepone un apostrofo alle possibili formule. **Controlla il file prima di condividerlo.** Comandi, percorsi e URL possono contenere dati sensibili.
+
 ## Guida rapida
 
 Servono Orca 1.4.248 o successivo e Python 3.9 o successivo. Il raccoglitore usa solo la libreria standard di Python. Puoi provarlo sulle sessioni esistenti di Claude Code o Codex prima di installare gli hook.

@@ -42,6 +42,12 @@ Update the collector too and run `python3 collector/ingest.py`. This also indexe
 
 The local `deleghe` table stores only pairs of action keys. Older registries remain readable. Missing sources, other formats or ambiguous evidence can leave actions unlinked. The chain identifies the launch of the subagent without reconstructing the original prompt.
 
+### Export filtered actions
+
+Select **CSV** or **JSON** in the timeline. Check the action count, then choose **Save CSV** or **Save JSON** and pick a destination in Orca. The export includes all pages matching the applied filters, newest first. Switch from **Problems** to **All** to include successful actions. Narrow the filters if the file exceeds 64 MiB.
+
+Each action includes its UTC timestamp, session, agent, project, workspace, tool, recorded target, URLs, outcome and parent action ID when known. JSON preserves the values after path shortening. UTF-8 CSV stores URLs as a JSON array and prefixes potential spreadsheet formulas with an apostrophe. **Review the file before sharing it.** Commands, paths and URLs may contain sensitive information.
+
 ## Quick start
 
 You'll need Orca 1.4.248+ and Python 3.9+. The collector uses only the Python standard library. You can try it with existing Claude Code or Codex sessions before installing any hooks.

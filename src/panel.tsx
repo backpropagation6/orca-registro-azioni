@@ -5,6 +5,7 @@
 // apre sugli esiti diversi da ok, con i conteggi per esito sopra la lista.
 import {
   atom,
+  files,
   Box,
   Button,
   Badge,
@@ -31,8 +32,9 @@ import {
   env,
   type PanelContext
 } from 'orca'
-import { estremi, minutoLocale, type Intervallo, MAX_RICERCA, periodi, periodoValido, type FiltriTimeline } from './protocol'
+import { estremi, minutoLocale, type Intervallo, MAX_RICERCA, periodi, periodoValido, type FiltriTimeline, type Formato } from './protocol'
 import type { PassoDelega, Ambito, Azione, Errore, PrefissiPercorso, RigaApertura, RispostaApertura, RispostaTimeline } from './protocol'
+import { senzaPrefissi as abbrevia } from './paths'
 import { type Lingua, linguaDa, testi } from './testi'
 
 const TUTTI = '__tutti__'
@@ -102,6 +104,92 @@ function oraLocale(): string {
 const OGNI_MS = 5 * 60 * 1000
 
 // Una risposta vecchia non deve sovrascrivere una più recente.
+let ultimiFiltri: FiltriTimeline = {}
+let generazione = 0
+const preparazione = atom(false)
+const avviso = atom('')
+const pronto = atom<{ formato: Formato; dati: string; totale: number; giorno: string } | null>(null)
+
+function annullaExport() {
+  generazione++
+  set(pronto, null)
+  set(avviso, '')
+  set(preparazione, false)
+}
+
+async function prepara(formato: Formato, generatoAl: string) {
+  annullaExport()
+  const id = generazione
+  set(preparazione, true)
+  try {
+    let r = await plugin.request('registro.esporta', { ...ultimiFiltri, formato, generatoAl })
+    const parti: string[] = []
+    while (id === generazione) {
+      if (!r.ok) {
+        set(avviso, r.errore)
+        break
+      }
+      parti.push(r.dati)
+      if (!r.prossimo) {
+        if (r.totale) set(pronto, { formato, dati: parti.join(''), totale: r.totale, giorno: generatoAl.slice(0, 10) })
+        else set(avviso, T().exportVuoto)
+        break
+      }
+      r = await plugin.request('registro.parte', { token: r.prossimo, lingua: linguaCorrente })
+    }
+  } catch {
+    if (id === generazione) set(avviso, T().exportErrore)
+  } finally {
+    if (id === generazione) set(preparazione, false)
+  }
+}
+
+async function salva() {
+  const file = read(pronto)
+  if (!file) return
+  const id = ++generazione
+  set(preparazione, true)
+  try {
+    const esito = await files.saveAs({
+      suggestedName: `registro-azioni-${file.giorno}.${file.formato}`,
+      mimeType: file.formato === 'csv' ? 'text/csv' : 'application/json',
+      data: file.dati
+    })
+    if (id === generazione) set(avviso, esito.status === 'saved' ? T().exportSalvato : '')
+  } catch {
+    if (id === generazione) set(avviso, T().exportErrore)
+  } finally {
+    if (id === generazione) {
+      set(pronto, null)
+      set(preparazione, false)
+    }
+  }
+}
+
+function Esportazione(t: RispostaTimeline) {
+  const file = read(pronto)
+  if (read(preparazione)) return <Text muted size="xs">{T().exportAttesa}</Text>
+  if (file) return (
+    <Stack gap="xs">
+      <Text size="xs">{T().exportAvviso(migliaia(file.totale))}</Text>
+      <Row gap="xs">
+        <Button size="sm" onPress={salva}>{T().exportSalva + ' ' + file.formato.toUpperCase()}</Button>
+        <Button size="sm" variant="ghost" onPress={annullaExport}>{T().exportAnnulla}</Button>
+      </Row>
+    </Stack>
+  )
+  return (
+    <Stack gap="xs">
+      <Row gap="xs" align="center">
+        <Text muted size="xs">{T().exportTitolo}</Text>
+        <Button size="sm" variant="outline" disabled={!t.totale || read(inCaricamento)} onPress={() => prepara('csv', t.generatoAl)}>CSV</Button>
+        <Button size="sm" variant="outline" disabled={!t.totale || read(inCaricamento)} onPress={() => prepara('json', t.generatoAl)}>JSON</Button>
+      </Row>
+      {!!read(avviso) && <Text size="xs">{read(avviso)}</Text>}
+    </Stack>
+  )
+}
+
 let giro = 0
 let giroApertura = 0
 
@@ -114,6 +202,7 @@ export async function carica(pagina?: number): Promise<void> {
   const attuale = read(timeline)
   const indice = pagina ?? (attuale?.ok ? attuale.pagina ?? 0 : 0)
   const mio = ++giro
+  annullaExport()
   leggiLingua()
   set(inCaricamento, true)
   const agente = read(fAgente)
@@ -134,6 +223,8 @@ export async function carica(pagina?: number): Promise<void> {
     if (agente !== TUTTI) input.agente = agente
     if (vista === PROBLEMI) input.soloProblemi = true
     else if (vista !== TUTTE) input.esito = vista
+    ultimiFiltri = { ...input }
+    delete ultimiFiltri.pagina
     risposta = await plugin.request('registro.timeline', input)
   } catch (e) {
     risposta = messaggioErrore(e)
@@ -169,6 +260,7 @@ export async function cerca(): Promise<void> {
 }
 
 export async function apri(id: number, pagina = 0): Promise<void> {
+  annullaExport()
   const mio = ++giroDettaglio
   leggiLingua()
   set(dettaglio, { id, stato: null })
@@ -219,7 +311,7 @@ export function setup(ctx: PanelContext): () => void {
   const id = setInterval(() => {
     if (read(ctx.visible)) void carica()
   }, OGNI_MS)
-  return () => clearInterval(id)
+  return () => { clearInterval(id); annullaExport() }
 }
 
 function cercaTimeline(v: string) {
@@ -243,24 +335,8 @@ export function breve(s: string, n: number): string {
   return piatto.length > n ? piatto.slice(0, n) + '…' : piatto
 }
 
-/** Un percorso con la barra finale, per toglierlo da un testo senza spezzare un nome a metà. */
-const conBarra = (p: string): string => (p.endsWith('/') ? p : p + '/')
-const regexEscape = (p: string): string => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/**
- * Toglie i prefissi lunghi che rendono uguali righe diverse. Quali: le cartelle dell'impostazione
- * `stripPrefixes` (spariscono), la cartella dell'app Orca (sparisce) e la home dell'utente (diventa `~`),
- * come le ha lette il worker. Senza `prefissi` resta solo la cartella di Orca.
- */
 export function senzaPrefissi(s: string, prefissi: PrefissiPercorso | undefined = prefissiCorrenti): string {
-  let out = s
-  for (const p of prefissi?.rimuovi ?? []) {
-    if (p) out = out.replace(new RegExp(regexEscape(conBarra(p)), 'g'), '')
-  }
-  out = out.replace(/\/Applications\/Orca\.app\/Contents\/Resources\/bin\//g, '')
-  const casa = prefissi?.casa?.replace(/\/+$/, '')
-  if (casa) out = out.replace(new RegExp(regexEscape(casa) + '(?=/|\\s|$)', 'g'), '~')
-  return out
+  return abbrevia(s, prefissi)
 }
 
 /** `orca/claude-subagent:Explore` -> `Explore · subagent, Orca`; `claude:cli` -> `claude · cli`. */
@@ -636,6 +712,7 @@ function BloccoTimeline() {
         {T().aggiornatoAlle(read(caricatoAlle))}
         {t.totale > mostrate ? T().mostrateLe(migliaia(offset + 1), migliaia(offset + mostrate), migliaia(t.totale)) : ''}
       </Text>
+      {Esportazione(t)}
       {t.totale > mostrate && (
         <Row justify="between">
           <Button size="sm" variant="outline" disabled={pagina === 0 || read(inCaricamento)} onPress={() => void carica(pagina - 1)}>
@@ -882,6 +959,7 @@ export default function Panel() {
       </Row>
       <Tabs label={T().schedeViste} value={read(scheda)} onChange={(v) => {
           chiudi()
+          annullaExport()
           set(scheda, v)
         }}>
         <Tab value="timeline" label={T().schedaTimeline}>
