@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- Bring the README cover into the panel with Italian and English artwork. Refresh the timeline next to the update time, or refresh the current detail or URL search in place.
-
 ## 0.2.1, 16 December 2026
 
 - Fix installation from GitHub by changing the plugin and panel ID to `registro-azioni`. Orca reserves the `orca-` prefix for official plugins.

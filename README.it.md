@@ -30,8 +30,6 @@ Esegui una volta `python3 collector/ingest.py` aggiornato per indicizzare cartel
 
 ## Il pannello in Orca
 
-La versione di sviluppo riprende la copertina nella [nuova intestazione](assets/header-it.png). Il pulsante per aggiornare la timeline si trova accanto all’orario dell’ultimo aggiornamento.
-
 Catture del pannello di Orca con dati di esempio. Il filtro Problemi mostra il push negato, il test fallito e il comando interrotto.
 
 | Tutte le azioni | Solo i problemi |

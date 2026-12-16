@@ -15,7 +15,6 @@ import {
   Field,
   Heading,
   IconButton,
-  Image,
   KeyValue,
   Input,
   List,
@@ -753,13 +752,10 @@ function BloccoTimeline() {
           void carica(0)
         }}
       />
-      <Row justify="between" align="center">
-        <Text muted size="xs">
-          {T().aggiornatoAlle(read(caricatoAlle))}
-          {t.totale > mostrate ? T().mostrateLe(migliaia(offset + 1), migliaia(offset + mostrate), migliaia(t.totale)) : ''}
-        </Text>
-        <IconButton icon="refresh" label={T().aggiorna} variant="ghost" size="sm" onPress={() => void carica()} />
-      </Row>
+      <Text muted size="xs">
+        {T().aggiornatoAlle(read(caricatoAlle))}
+        {t.totale > mostrate ? T().mostrateLe(migliaia(offset + 1), migliaia(offset + mostrate), migliaia(t.totale)) : ''}
+      </Text>
       {Esportazione(t)}
       {t.totale > mostrate && (
         <Row justify="between">
@@ -889,11 +885,6 @@ function BloccoAperture() {
           </Button>
         </Row>
       </Field>
-      {a && (
-        <Row justify="end">
-          <IconButton icon="refresh" label={T().aggiorna} variant="ghost" size="sm" onPress={() => void cerca()} />
-        </Row>
-      )}
       {risultato}
     </Stack>
   )
@@ -938,12 +929,10 @@ function Dettaglio() {
   const d = read(dettaglio)
   if (!d) return null
   const indietro = (
-    <Row justify="between" align="center">
+    <Row>
       <Button size="sm" variant="ghost" onPress={torna}>
         {T().indietro}
       </Button>
-      <IconButton icon="refresh" label={T().aggiorna} variant="ghost" size="sm"
-        onPress={() => void apri(d.id, d.stato && !('ok' in d.stato) ? d.stato.deleghe?.pagina : 0)} />
     </Row>
   )
   if (d.stato === null)
@@ -1008,7 +997,10 @@ export default function Panel() {
   leggiLingua()
   return (
     <Stack gap="sm">
-      <Image src={`assets/header-${linguaCorrente}.png`} alt={T().titolo} size="full" fit="contain" />
+      <Row justify="between" align="center">
+        <Heading>{T().titolo}</Heading>
+        <IconButton icon="refresh" label={T().aggiorna} variant="ghost" size="sm" onPress={() => void carica()} />
+      </Row>
       <Tabs label={T().schedeViste} value={read(scheda)} onChange={(v) => {
           chiudi()
           annullaExport()
