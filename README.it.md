@@ -8,11 +8,11 @@
 
 Alla prima apertura la timeline mostra i **Problemi** delle ultime 24 ore. Scegli **Ultime 24 ore**, **Ultimi 7 giorni**, **Ultimi 30 giorni**, **Tutto lo storico** o **Personalizzato**. Orca ricorda il periodo. Gli intervalli si calcolano a ritroso dal momento dell’aggiornamento.
 
-**[Personalizzato](docs/custom-range.png)** usa l’ora locale. Inserisci le due date nel formato `GG/MM/AAAA HH:MM`, poi premi **Applica** o Invio. Sono inclusi entrambi i minuti. Per un giorno intero scegli dalle `00:00` alle `23:59`. L’aggiornamento mantiene gli ultimi valori applicati. Il pannello rifiuta gli orari inesistenti. Quando l’orologio torna indietro, un minuto ripetuto indica la prima occorrenza.
+**[Personalizzato](docs/custom-range.png)** usa l’ora locale. Scegli le due date e gli orari, poi premi **Applica** o Invio. Sono inclusi entrambi i minuti. Per un giorno intero scegli dalle `00:00` alle `23:59`. L’aggiornamento mantiene gli ultimi valori applicati. Il pannello rifiuta gli orari inesistenti. Quando l’orologio torna indietro, un minuto ripetuto indica la prima occorrenza.
 
 Passa a **Tutte** per includere le azioni riuscite. Con **Più vecchie** e **Più recenti** sfogli i risultati filtrati in pagine da 200 azioni. Il periodo riguarda solo la timeline. La ricerca per URL resta indipendente e il pannello legge il registro senza modificare i dati.
 
-**Cerca nella timeline** con un frammento di comando, percorso o URL, ad esempio `git push`, `app.ts` o `example.org`. Premi Invio o **Cerca**. Il periodo, l’agente e l’esito restano attivi. Scegli **Tutte** per includere i successi. **Cancella ricerca** rimuove solo il testo cercato.
+**Cerca nella timeline** con un frammento di comando, percorso o URL, ad esempio `git push`, `app.ts` o `example.org`. Premi Invio o clicca sulla lente. Il periodo, l’agente e l’esito restano attivi. Scegli **Tutte** per includere i successi. Svuota il campo per azzerare la ricerca.
 
 La ricerca confronta il testo letterale con i bersagli e tutti gli URL registrati, inclusi quelli secondari. Ignora le maiuscole per le lettere ASCII. Gli argomenti rimossi e i valori mascherati restano esclusi. Il plugin non salva le ricerche sul disco.
 
@@ -22,7 +22,7 @@ L’indice occupa spazio su disco e contiene frammenti del testo registrato. Pro
 
 ### Progetto e workspace
 
-Scegli un progetto per restringere l’elenco dei workspace, oppure scegli direttamente un workspace. Cambiando progetto si azzera il workspace. Entrambi i filtri ripartono dalla prima pagina e mantengono periodo, ricerca, agente ed esito. Le selezioni restano in memoria finché il pannello è montato.
+Apri **Filtri**. Scegli un progetto per restringere l’elenco dei workspace, oppure scegli direttamente un workspace. Cambiando progetto si azzera il workspace. Entrambi i filtri ripartono dalla prima pagina e mantengono periodo, ricerca, agente ed esito. Le selezioni restano in memoria finché il pannello è montato.
 
 Il pannello usa il percorso registrato da Orca per il workspace o il worktree e, in sua assenza, la cartella di lavoro dell’azione. Per esempio, `~/code/demo` e `~/orca/workspaces/demo/fix` appartengono al progetto `demo` e sono due workspace distinti. Se Orca fornisce solo un identificativo, questo distingue il workspace. Fuori da queste convenzioni ogni cartella viene trattata separatamente. Una sottocartella può quindi apparire come progetto a sé. Se manca il contesto, puoi filtrare le voci sconosciute. L’attribuzione indica dove lavorava l’agente, anche quando ha modificato un file altrove.
 
@@ -30,7 +30,7 @@ Esegui una volta `python3 collector/ingest.py` aggiornato per indicizzare cartel
 
 ## Il pannello in Orca
 
-Catture del pannello di Orca con dati di esempio. Il filtro Problemi mostra il push negato, il test fallito e il comando interrotto.
+Le schermate mostrano il pannello HTML di `main` con dati simulati. La release 0.2.1 usa ancora il layout precedente. Il grafico confronta azioni totali e problemi nel periodo scelto, prima della paginazione e del filtro per esito.
 
 | Tutte le azioni | Solo i problemi |
 | --- | --- |
@@ -38,9 +38,9 @@ Catture del pannello di Orca con dati di esempio. Il filtro Problemi mostra il p
 
 ### Seguire una delega
 
-Nella timeline cerca **Su delega** o **Ha delegato**. Apri un’azione per risalire alle chiamate che l’hanno avviata, dalla prima alla più vicina. Apri una chiamata madre per vedere le azioni dirette del subagente, dieci alla volta. **Indietro** torna alla pagina precedente. I collegamenti seguono lo storico disponibile anche fuori dai filtri della timeline.
+Nella timeline cerca **su delega di** o **Ha delegato**. Apri un’azione per risalire alle chiamate che l’hanno avviata, dalla prima alla più vicina. Apri una chiamata madre per vedere le azioni dirette del subagente, dieci alla volta. **Indietro** torna alla pagina precedente. I collegamenti seguono lo storico disponibile anche fuori dai filtri della timeline.
 
-Nell’esempio il coordinatore ha incaricato il revisore, che ha delegato i test. Apri la riga Bash per vedere quale comando ha dato errore.
+Qui Claude ha delegato un’attività a Builder. Il comando di test è fallito. Seleziona **Claude · Agent** per aprire la chiamata madre.
 
 <img src="docs/delegation.png" width="370" alt="Esempio con dati fittizi, chiamata del coordinatore e azioni del subagente incaricato dei test">
 
@@ -50,11 +50,13 @@ La tabella locale `deleghe` contiene solo coppie di chiavi di azioni. I registri
 
 ### Confrontare gli agenti
 
-Apri **Statistiche per agente** per vedere totali ed esiti su tutte le pagine del periodo, della ricerca, del progetto e del workspace selezionati. Il confronto include tutti gli agenti e gli esiti anche quando la timeline mostra un solo agente o solo i problemi. In cima trovi chi ha più problemi. Il conteggio comprende anche le azioni negate e quelle senza esito. Con **Vedi tutte le azioni** apri la cronologia di un agente mantenendo gli altri filtri.
+Apri **Agenti** per vedere totali ed esiti su tutte le pagine del periodo, della ricerca, del progetto e del workspace selezionati. Il confronto include tutti gli agenti e gli esiti anche quando la timeline mostra un solo agente o solo i problemi. In cima trovi chi ha più problemi. Il conteggio comprende anche le azioni negate e quelle senza esito. Selezionando una riga apri la cronologia di un agente mantenendo gli altri filtri.
+
+<img src="docs/agents.png" width="370" alt="Confronto fra agenti su dati simulati">
 
 ### Esportare le azioni filtrate
 
-Seleziona **CSV** o **JSON** nella timeline. Controlla il numero di azioni, poi scegli **Salva CSV** o **Salva JSON** e indica la destinazione in Orca. Il file include tutte le pagine che corrispondono ai filtri applicati, dalle azioni più recenti alle più vecchie. Passa da **Problemi** a **Tutte** per includere anche le azioni riuscite. Se il file supera 64 MiB, restringi i filtri.
+Apri **Esporta risultati** e seleziona **CSV** o **JSON**. Controlla il numero di azioni, poi scegli **Salva CSV** o **Salva JSON** e indica la destinazione in Orca. Il file include tutte le pagine che corrispondono ai filtri applicati, dalle azioni più recenti alle più vecchie. Passa da **Problemi** a **Tutte** per includere anche le azioni riuscite. Se il file supera 64 MiB, restringi i filtri.
 
 Per ogni azione trovi data e ora UTC, sessione, agente, progetto, workspace, strumento, bersaglio registrato, URL, esito e ID dell’azione madre quando disponibile. Il JSON conserva i valori dopo l’abbreviazione dei percorsi. Il CSV in UTF-8 raccoglie gli URL in un array JSON e antepone un apostrofo alle possibili formule. **Controlla il file prima di condividerlo.** Comandi, percorsi e URL possono contenere dati sensibili.
 
@@ -102,7 +104,7 @@ Chiudi Claude Code prima di installare gli hook. Su macOS il programma ti chiede
 <details>
 <summary>Requisiti e compatibilità</summary>
 
-- Orca 1.4.248 o successivo (il valore `engines` del manifest). Il pannello è stato provato per ultimo con la 1.4.304.
+- Orca 1.4.248 o successivo (il valore `engines` del manifest). Il pannello è stato provato per ultimo con la 1.4.311.
 - Python 3.9 o successivo per il raccoglitore. I test sono stati eseguiti con Python 3.9.6 su macOS, e quelli del raccoglitore anche con Python 3.13 su Linux.
 - Claude Code, se vuoi l'hook dal vivo. Le sessioni di Codex sono lette da `~/.codex/sessions` da `ingest.py`; `install.py --codex` registra l'hook dal vivo anche in Codex (una versione di Codex che supporta `hooks.json`).
 - Sviluppato e provato su macOS. Il raccoglitore usa solo la libreria standard e potrebbe girare altrove. Su Linux sono stati eseguiti solo i test del raccoglitore; l'hook con una sessione reale di Claude Code lì non è provato. Il LaunchAgent opzionale è solo per macOS; per Linux vedi «Aggiornamento periodico su Linux» più sotto. Il database delle identità agente di Orca (serve a riconoscere gli agenti lanciati da Orca) si legge da `~/Library/Application Support/orca/agent-hooks/agent-identities.db` su macOS e da `$XDG_CONFIG_HOME/orca/agent-hooks/agent-identities.db` (predefinito `~/.config/orca/...`) altrove; il secondo percorso segue la disposizione abituale delle app desktop e non è stato verificato su un'installazione di Orca per Linux. `ingest.py --orca-db PERCORSO` lo sostituisce. Senza quel file, gli agenti non vengono segnati come lanciati da Orca.
@@ -203,19 +205,23 @@ La ricerca legge prima le 2.000 azioni più recenti; se non bastano, usa un indi
 
 ## Impostazioni
 
-Entrambe in Orca, Impostazioni, Plugin, Action registry.
+In Orca apri Impostazioni → Plugin → Action registry.
 
 - `dbPath`: il file SQLite da leggere. Predefinito `~/.local/state/registro-azioni/azioni.db`.
 - `stripPrefixes`: cartelle da togliere dall'inizio dei percorsi mostrati nel pannello, una per riga o separate da virgola, per esempio la cartella di un progetto. La tua home è sempre abbreviata in `~`.
+- `viewPreferences` conserva scheda, periodo, filtro per esito e agente. Al primo avvio del nuovo pannello i filtri ripartono dai valori predefiniti.
 
-**Lingua.** Il pannello segue la lingua dell'interfaccia di Orca (`env.locale`): italiano per `it` e `it-*`, inglese negli altri casi. Non c'è un'impostazione di lingua.
+**Lingua.** Il pannello segue la lingua dell'interfaccia di Orca (`orca.locale`): italiano per `it` e `it-*`, inglese negli altri casi. Non c'è un'impostazione di lingua.
 
 ## Sviluppo e test
 
 - Raccoglitore: `python3 -m unittest discover -s collector/tests -v`. Ogni test gira in una home temporanea e non tocca le tue impostazioni né il tuo registro; il LaunchAgent è sempre solo a secco e un finto `launchctl` ne fa le veci. I controlli di tempo tengono il migliore di più prove e vengono saltati, con il motivo, quando la macchina è occupata. Eseguiti come root, i controlli sul file illeggibile vengono saltati, perché i permessi 0 non fermano root.
-- Pannello: `orca plugin test .` (worker su un database finto, pannello con dati finti, italiano e inglese) e `orca plugin check .` (disegna il pannello sul worker vero per ogni scenario in `src/panel.check.ts`). Impostare `REGISTRO_CHECK_DB` su un file database aggiunge uno scenario che disegna il pannello su quello.
+- Esegui `orca plugin check .` per validare il manifest e `orca plugin test .` per il worker e i test dei componenti precedenti.
+- Per il pannello HTML servono Node 26 e Chrome. Esegui `npm install --prefix .orca/devtools --no-save playwright-core@1.63.0`, poi `node tests/frame.mjs`. Il test usa SQLite con dati simulati e simula il salvataggio di Orca.
 - [docs/acceptance.md](docs/acceptance.md) registra una prova da zero dell'intera catena in una home temporanea; [docs/security-review.md](docs/security-review.md) elenca i problemi trovati nelle review e corretti prima della 0.1.0, ciascuno con il suo test di regressione.
 
 ## Licenza
 
 MIT, vedi [LICENSE](LICENSE).
+
+Funnel Display & Funnel Sans · [SIL Open Font License](assets/funnel/OFL-Funnel.txt)

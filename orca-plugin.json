@@ -18,8 +18,8 @@
         "id": "registro-azioni",
         "title": "Action registry",
         "icon": "activity",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "src/registro.html",
+        "ui": "html"
       }
     ],
     "settings": [
@@ -30,6 +30,14 @@
         "type": "string",
         "default": "~/.local/state/registro-azioni/azioni.db",
         "maxLength": 500
+      },
+      {
+        "key": "viewPreferences",
+        "title": "Saved timeline preferences",
+        "description": "Managed by the panel. Clear this value to reset the period, view and agent.",
+        "type": "string",
+        "default": "",
+        "maxLength": 1200
       },
       {
         "key": "stripPrefixes",

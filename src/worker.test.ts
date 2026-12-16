@@ -510,6 +510,7 @@ test('delegations: legacy database, ordered ancestry, direct children, paging an
         const get = async (id: number, pagina = 0): Promise<any> => w.request('registro.azione', { id, pagina })
         const timeline: any = await w.request('registro.timeline', { periodo: 'all' })
         const nested = timeline.righe.find((x: any) => x.id === 2)
+        assert.equal(nested.madre, 'vecchio:fuori-finestra')
         assert.equal(nested.delegata, true)
         assert.equal(nested.delegante, true)
         const leaf = (await get(100)).azione.deleghe
@@ -550,7 +551,11 @@ test('custom range: include first and last minute, exclude adjacent timestamps, 
       const fine = '2026-12-17 00:00'
       const query = async (extra: object): Promise<any> =>
         w.request('registro.timeline', { periodo: 'custom', intervallo: { inizio, fine }, ...extra })
-      const r = await query({ pagina: 1 })
+      const r = await query({ pagina: 1, grafico: true })
+      assert.equal(r.grafico.barre.length, 36)
+      assert.equal(r.grafico.barre[0].totale, 205)
+      assert.equal(r.grafico.barre.at(-1).totale, 1)
+      assert.equal(r.grafico.barre[17].problemi, 1)
       assert.equal(r.da, iso(0))
       assert.equal(r.finoEscluso, iso(120000))
       assert.equal(r.totaleFinestra, 207)
@@ -760,4 +765,18 @@ test('trigram search agrees with literal search across pages, scopes, URL edits 
       assert.equal((await search('fooXbar', { periodo: '24h' })).totale, 0)
     })
   } finally { await rimuoviDbFinto(file) }
+})
+
+test('chart totals follow selected agent and search but precede outcome and paging', async () => {
+  const file = await creaDbFinto({extraOk: 205})
+  try {
+    await conWorker(file,async w=>{
+      for(const filters of [{}, {agente:AGENTE_SENTINELLA}, {ricerca:'file'}, {workspace:'unknown'}]){
+        const r:any=await w.request('registro.timeline',{...filters,periodo:'all',soloProblemi:true,grafico:true})
+        assert.equal(r.ok,true)
+        assert.equal(r.grafico.barre.reduce((s:number,b:any)=>s+b.totale,0),Object.values(r.conteggi).reduce((s:number,n:any)=>s+n,0))
+        assert.equal(r.grafico.barre.reduce((s:number,b:any)=>s+b.problemi,0),r.totale)
+      }
+    })
+  } finally {await rimuoviDbFinto(file)}
 })

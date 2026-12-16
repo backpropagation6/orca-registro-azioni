@@ -38,6 +38,7 @@ export interface Ambito {
 }
 
 export interface FiltriTimeline {
+  grafico?: boolean
   progetto?: string
   workspace?: string
   agente?: string
@@ -52,6 +53,7 @@ export interface FiltriTimeline {
 
 /** Una riga della timeline (ts_locale = ora del fuso di sistema, calcolata dal worker). */
 export interface Riga {
+  madre?: string
   delegata?: boolean
   delegante?: boolean
   id: number
@@ -105,6 +107,8 @@ export interface Deleghe {
 
 /** Un'azione per intero: il dettaglio che il pannello apre al tocco di una riga. */
 export interface Azione {
+  progetto?: string
+  workspace?: string
   deleghe?: Deleghe
   id: number
   ts: string
@@ -146,6 +150,7 @@ export interface StatisticaAgente {
 }
 
 export interface RispostaTimeline {
+  grafico?: { da: number; fino: number; barre: { totale: number; problemi: number }[] }
   ok: true
   /** Le più recenti per prime, al massimo `limite`. */
   righe: Riga[]

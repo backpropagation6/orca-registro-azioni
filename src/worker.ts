@@ -309,12 +309,23 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
   // outcome here, without sorting the folder and Orca text for every action.
   const condizioniGruppi = match ? [...w, candidati] : w
   const parametriGruppi = match ? [...p, match, ricerca] : p
+  // Compute the histogram in the same snapshot and aggregation as the counters.
+  // All-time uses the registry's first timestamp, not the first row of this page.
+  const fino = limiti ? Date.parse(limiti.finoEscluso) : adesso.getTime()
+  const inizio = filtri.grafico ? Date.parse(da ?? testo(db.prepare('SELECT min(ts) AS ts FROM azioni').get()?.ts)) : NaN
+  const grafico = Number.isFinite(inizio) && inizio < fino ? {
+    da: inizio, fino, barre: Array.from({ length: 36 }, () => ({ totale: 0, problemi: 0 }))
+  } : undefined
+  const bucket = grafico
+    ? ', CAST((round((julianday(ts) - 2440587.5) * 86400000) - ?) * 36.0 / ? AS INTEGER) AS fascia' : ''
+  const group = grafico ? ', fascia' : ''
+  const bounds = grafico ? [inizio, fino - inizio] : []
   const gruppi = pairs ? db.prepare(
-    `SELECT agente, esito, COUNT(*) AS n FROM azioni WHERE ${w.join(' AND ')} GROUP BY 1, 2`
-  ).all(...p) : db.prepare(
-    `SELECT agente, esito, ${cartella} AS dir, ${orca} AS meta, COUNT(*) AS n
-     FROM azioni WHERE ${condizioniGruppi.join(' AND ')} GROUP BY 1, 2, 3, 4`
-  ).all(...parametriGruppi)
+    `SELECT agente, esito, COUNT(*) AS n${bucket} FROM azioni WHERE ${w.join(' AND ')} GROUP BY 1, 2${group}`
+  ).all(...bounds, ...p) : db.prepare(
+    `SELECT agente, esito, ${cartella} AS dir, ${orca} AS meta, COUNT(*) AS n${bucket}
+     FROM azioni WHERE ${condizioniGruppi.join(' AND ')} GROUP BY 1, 2, 3, 4${group}`
+  ).all(...bounds, ...parametriGruppi)
   for (const r of gruppi) {
     if (!pairs) {
       const a = ambito(r.dir, r.meta)
@@ -339,6 +350,11 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
     if (chiave !== 'ok') stat.problemi += n
     stat.esiti[chiave] = (stat.esiti[chiave] ?? 0) + n
     if (filtri.agente && agente !== filtri.agente) continue
+    if (grafico && r.fascia != null) {
+      const barra = grafico.barre[Math.max(0, Math.min(35, Number(r.fascia)))]
+      barra.totale += n
+      if (chiave !== 'ok') barra.problemi += n
+    }
     conteggi[chiave] = (conteggi[chiave] ?? 0) + n
     if (filtri.soloProblemi && chiave === 'ok') continue
     if (!filtri.esito || filtri.esito === chiave) totale += n
@@ -374,7 +390,7 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
     p.push(filtri.esito)
   }
   const where = w.join(' AND ')
-  return { where, p, cartella, orca, ambito, agenti, esiti, statistiche, conteggi, totaleFinestra, totale, progetti, workspace, da, limiti }
+  return { grafico, where, p, cartella, orca, ambito, agenti, esiti, statistiche, conteggi, totaleFinestra, totale, progetti, workspace, da, limiti }
 }
 
 export function timeline(
@@ -384,11 +400,12 @@ export function timeline(
   fuso?: string,
   digest: (key: string) => string = key => key
 ): RispostaTimeline {
-  const { where, p, agenti, esiti, statistiche, conteggi, totaleFinestra, totale, progetti, workspace, da, limiti } =
+  const { grafico, where, p, agenti, esiti, statistiche, conteggi, totaleFinestra, totale, progetti, workspace, da, limiti } =
     selezione(db, filtri, adesso, digest)
   const pagina = Math.min(filtri.pagina ?? 0, Math.max(0, Math.ceil(totale / LIMITE_RIGHE) - 1))
   const indicatori = indiceDeleghe(db)
-    ? `, EXISTS(SELECT 1 FROM deleghe d WHERE d.figlia=azioni.chiave) AS delegata,
+    ? `, (SELECT m.agente FROM deleghe d LEFT JOIN azioni m ON m.chiave=d.madre WHERE d.figlia=azioni.chiave) AS madre,
+         EXISTS(SELECT 1 FROM deleghe d WHERE d.figlia=azioni.chiave) AS delegata,
          EXISTS(SELECT 1 FROM deleghe d WHERE d.madre=azioni.chiave) AS delegante`
     : ''
   const righe: Riga[] = db
@@ -399,6 +416,7 @@ export function timeline(
     .all(...p, LIMITE_RIGHE, pagina * LIMITE_RIGHE)
     .map((r) => ({
       id: Number(r.id),
+      ...(r.madre ? { madre: testo(r.madre) } : {}),
       ...(r.delegata ? { delegata: true } : {}),
       ...(r.delegante ? { delegante: true } : {}),
       ts: testo(r.ts),
@@ -412,6 +430,7 @@ export function timeline(
   return {
     ok: true,
     righe,
+    ...(grafico ? { grafico } : {}),
     totale,
     totaleFinestra,
     limite: LIMITE_RIGHE,
@@ -575,9 +594,12 @@ function deleghe(db: Db, chiave: string, indice: number): Deleghe | undefined {
 
 /** Un'azione per intero, con gli URL che ha aperto; null se l'id non c'è. */
 export function azione(db: Db, id: number, pagina = 0): Azione | null {
+  const schema = new Set(db.prepare('PRAGMA table_info(azioni)').all().map(row => row.name))
+  const dir = schema.has('cartella') ? 'a.cartella' : 'NULL'
+  const meta = schema.has('orca') ? 'a.orca' : 'NULL'
   const r = db
     .prepare(
-      `SELECT a.id, a.chiave, a.ts, a.agente, a.runtime, a.sessione, s.titolo, a.strumento,
+      `SELECT ${dir} AS dir, ${meta} AS meta, a.id, a.chiave, a.ts, a.agente, a.runtime, a.sessione, s.titolo, a.strumento,
               substr(a.bersaglio, 1, ?) AS bersaglio, length(a.bersaglio) AS lunghezza, a.url, a.esito
        FROM azioni a LEFT JOIN sessioni s USING(sessione) WHERE a.id = ?`
     )
@@ -596,7 +618,10 @@ export function azione(db: Db, id: number, pagina = 0): Azione | null {
       prov_ts_locale: u.prov_ts ? tsLocale(u.prov_ts) : ''
     }))
   const collegamenti = deleghe(db, testo(r.chiave), pagina)
+  const scope = contesto(r.dir, r.meta)
   return {
+    ...(scope.nome ? { progetto: scope.nome } : {}),
+    ...(scope.luogo ? { workspace: scope.luogo } : {}),
     id: Number(r.id),
     ts: testo(r.ts),
     ts_locale: tsLocale(r.ts),
@@ -690,7 +715,7 @@ function filtriValidati(input: FiltriTimeline): FiltriTimeline | Errore {
       (soloProblemi !== undefined && typeof soloProblemi !== 'boolean')) {
     return { ok: false as const, errore: testi(lingua).filtroNonValido }
   }
-  return { agente, esito, ricerca, periodo, intervallo, pagina, progetto, workspace, lingua, soloProblemi: soloProblemi === true }
+  return { grafico: input?.grafico === true, agente, esito, ricerca, periodo, intervallo, pagina, progetto, workspace, lingua, soloProblemi: soloProblemi === true }
 }
 
 async function hashAmbito() {

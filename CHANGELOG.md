@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Redesign the panel with a collapsible timeline, an activity chart, direct caller labels, project and workspace details, and an Agents tab. Fonts are bundled locally. Existing databases and collector installations keep working.
+- The HTML panel starts with default filters and saves subsequent view preferences in Orca. Search terms and workspace paths stay out of those preferences.
+
 ## 0.2.1, 16 December 2026
 
 - Fix installation from GitHub by changing the plugin and panel ID to `registro-azioni`. Orca reserves the `orca-` prefix for official plugins.

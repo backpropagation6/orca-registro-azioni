@@ -8,11 +8,11 @@
 
 The timeline opens on **Problems** from the last 24 hours. Choose **Last 24 hours**, **Last 7 days**, **Last 30 days**, **All time** or **Custom**. Orca remembers your choice. Each rolling window ends at the latest refresh.
 
-**[Custom range](docs/custom-range.png)** uses local time. Enter both dates as `YYYY-MM-DD HH:MM` and press **Apply** or Enter. Both minutes are included. For a full day, use `00:00` through `23:59`. Refresh uses the last applied values. A nonexistent local minute is rejected. A repeated minute during the autumn clock change refers to its first occurrence.
+**[Custom range](docs/custom-range.png)** uses local time. Pick both dates and times, then press **Apply** or Enter. Both minutes are included. For a full day, use `00:00` through `23:59`. Refresh uses the last applied values. A nonexistent local minute is rejected. A repeated minute during the autumn clock change refers to its first occurrence.
 
 Switch to **All** to include successful actions. Use **Older** and **Newer** to browse filtered results in pages of 200. The range only applies to the timeline. URL search is independent and the panel reads the registry without changing it.
 
-**Search the timeline** for part of a command, path or URL, such as `git push`, `app.ts` or `example.org`. Press Enter or **Search**. Time range, agent and outcome filters stay active. Choose **All** to include successes. **Clear search** removes just the search term.
+**Search the timeline** for part of a command, path or URL, such as `git push`, `app.ts` or `example.org`. Press Enter or click the magnifying glass. Time range, agent and outcome filters stay active. Choose **All** to include successes. Delete the search text to clear it.
 
 Search matches literal text in recorded targets and all associated URLs, including secondary URLs. It ignores case for ASCII letters. Removed arguments and masked values cannot be recovered. The plugin does not save searches to disk.
 
@@ -22,7 +22,7 @@ The index uses extra disk space and contains fragments of recorded text. Keep it
 
 ### Project and workspace
 
-Select a project to narrow the workspace list, or pick a workspace directly. Switching projects clears the workspace. Both filters return to the first page and keep the range, search, agent and outcome. Selections last until the panel unmounts.
+Open **Filters**. Select a project to narrow the workspace list, or pick a workspace directly. Switching projects clears the workspace. Both filters return to the first page and keep the range, search, agent and outcome. Selections last until the panel unmounts.
 
 The panel prefers an Orca workspace or worktree path and falls back to the action’s working directory. For example, `~/code/demo` and `~/orca/workspaces/demo/fix` are separate workspaces under the same project, `demo`. An opaque Orca ID can distinguish a workspace when no Orca path is available. Outside these layouts each folder stands alone, so subfolders may appear as separate projects. Missing context is selectable as unknown. The filters describe where the agent worked, even if it edited a file elsewhere.
 
@@ -30,7 +30,7 @@ Run the updated `python3 collector/ingest.py` once to index the working director
 
 ## Inside Orca
 
-Orca panel screenshots with sample data. The Problems filter isolates the denied push, the failed test and the interrupted command.
+These screenshots show the HTML panel on `main` with synthetic data. Release 0.2.1 still uses the previous layout. The chart compares all actions with problems across the selected period, before pagination and outcome filtering.
 
 | All actions | Problems only |
 | --- | --- |
@@ -38,9 +38,9 @@ Orca panel screenshots with sample data. The Problems filter isolates the denied
 
 ### Follow a delegation
 
-Look for **Subagent action** or **Delegated work** in the timeline. Open an action to trace its callers, earliest first. Open a parent call to browse the subagent’s direct actions, ten at a time. **Back** returns to the previous page. Links follow the available history even outside the timeline filters.
+Look for **via** or **Delegated work** in the timeline. Open an action to trace its callers, earliest first. Open a parent call to browse the subagent’s direct actions, ten at a time. **Back** returns to the previous page. Links follow the available history even outside the timeline filters.
 
-In this example the coordinator asked a reviewer to check a release. The reviewer delegated the tests. Select the Bash row to inspect the failed command.
+Here Claude delegated a task to Builder. The test command failed. Select **Claude · Agent** to inspect the parent call.
 
 <img src="docs/delegation.png" width="370" alt="Sample data showing the coordinator's call and the test subagent's actions">
 
@@ -50,11 +50,13 @@ The local `deleghe` table stores only pairs of action keys. Older registries rem
 
 ### Compare agents
 
-Open **Agent statistics** to see totals and outcomes across every page in the selected period, search, project and workspace. The comparison includes all agents and outcomes even when the timeline shows a single agent or only problems. Agents with the most problems appear first. Problems include denied actions and missing outcomes as well as errors. Choose **View all actions** to inspect one agent while keeping the same scope.
+Open **Agents** to see totals and outcomes across every page in the selected period, search, project and workspace. The comparison includes all agents and outcomes even when the timeline shows a single agent or only problems. Agents with the most problems appear first. Problems include denied actions and missing outcomes as well as errors. Select a row to inspect one agent while keeping the same scope.
+
+<img src="docs/agents.png" width="370" alt="Agent comparison with sample data">
 
 ### Export filtered actions
 
-Select **CSV** or **JSON** in the timeline. Check the action count, then choose **Save CSV** or **Save JSON** and pick a destination in Orca. The export includes all pages matching the applied filters, newest first. Switch from **Problems** to **All** to include successful actions. Narrow the filters if the file exceeds 64 MiB.
+Open **Export results** and select **CSV** or **JSON**. Check the action count, then choose **Save CSV** or **Save JSON** and pick a destination in Orca. The export includes all pages matching the applied filters, newest first. Switch from **Problems** to **All** to include successful actions. Narrow the filters if the file exceeds 64 MiB.
 
 Each action includes its UTC timestamp, session, agent, project, workspace, tool, recorded target, URLs, outcome and parent action ID when known. JSON preserves the values after path shortening. UTF-8 CSV stores URLs as a JSON array and prefixes potential spreadsheet formulas with an apostrophe. **Review the file before sharing it.** Commands, paths and URLs may contain sensitive information.
 
@@ -102,7 +104,7 @@ Close Claude Code before installing. On macOS, the installer asks separately abo
 <details>
 <summary>Requirements and platform support</summary>
 
-- Orca 1.4.248 or later (the manifest `engines` value). The panel was last run against 1.4.304.
+- Orca 1.4.248 or later (the manifest `engines` value). The panel was last run against 1.4.311.
 - Python 3.9 or later for the collector. The tests were run on Python 3.9.6 on macOS, and the collector test suite also on Python 3.13 on Linux.
 - Claude Code, if you want the live hook. Codex sessions are read from `~/.codex/sessions` by `ingest.py`; `install.py --codex` also registers the live hook in Codex (a Codex version with `hooks.json` support).
 - Developed and tested on macOS. The collector uses only the standard library and may run elsewhere. On Linux only the collector test suite has been run; the hook with a real Claude Code session is untested there. The optional LaunchAgent is macOS only; on Linux see "Periodic ingest on Linux" below. The Orca agent-identity database (used to tell Orca-launched agents apart) is read from `~/Library/Application Support/orca/agent-hooks/agent-identities.db` on macOS and from `$XDG_CONFIG_HOME/orca/agent-hooks/agent-identities.db` (default `~/.config/orca/...`) elsewhere; the second path follows the usual layout of desktop apps and has not been checked on a Linux Orca install. `ingest.py --orca-db PATH` overrides it. Without that file, agents are simply not marked as launched by Orca.
@@ -203,19 +205,23 @@ The search first reads the 2,000 most recent actions; if that is not enough, it 
 
 ## Settings
 
-Both are in Orca, Settings, Plugins, Action registry.
+In Orca, open Settings → Plugins → Action registry.
 
 - `dbPath`: the SQLite file to read. Default `~/.local/state/registro-azioni/azioni.db`.
 - `stripPrefixes`: folders to cut off the start of paths shown in the panel, one per line or comma separated, for example a project folder. Your home folder is always shortened to `~`.
+- `viewPreferences` stores the tab, period, outcome filter and agent. The new panel starts with default filters on first use.
 
-**Language.** The panel follows Orca's interface language (`env.locale`): Italian for `it` and `it-*`, English otherwise. There is no language setting.
+**Language.** The panel follows Orca's interface language (`orca.locale`): Italian for `it` and `it-*`, English otherwise. There is no language setting.
 
 ## Development and tests
 
 - Collector: `python3 -m unittest discover -s collector/tests -v`. Every test runs in a temporary home and never touches your settings or registry; the LaunchAgent is only ever dry-run, and a stub stands in for `launchctl`. Timing checks keep the best of several runs and are skipped, with the reason, when the machine is busy. Run as root, the checks on an unreadable file are skipped, because mode 0 does not stop root.
-- Panel: `orca plugin test .` (worker against a fake database, panel with mock data, Italian and English) and `orca plugin check .` (renders the panel on the real worker for each scenario in `src/panel.check.ts`). Setting `REGISTRO_CHECK_DB` to a database file adds a scenario that renders the panel on it.
+- Run `orca plugin check .` for manifest validation and `orca plugin test .` for the worker and legacy component tests.
+- For the HTML panel, use Node 26 and Chrome. Run `npm install --prefix .orca/devtools --no-save playwright-core@1.63.0`, then `node tests/frame.mjs`. The test uses synthetic SQLite data and simulates the Orca save dialog.
 - [docs/acceptance.md](docs/acceptance.md) records a from-scratch run of the whole chain in a temporary home; [docs/security-review.md](docs/security-review.md) lists the review findings fixed before 0.1.0, each with its regression test.
 
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+Funnel Display & Funnel Sans · [SIL Open Font License](assets/funnel/OFL-Funnel.txt)
