@@ -22,6 +22,8 @@ Select a project to narrow the workspace list, or pick a workspace directly. Swi
 
 The panel prefers an Orca workspace or worktree path and falls back to the action’s working directory. For example, `~/code/demo` and `~/orca/workspaces/demo/fix` are separate workspaces under the same project, `demo`. An opaque Orca ID can distinguish a workspace when no Orca path is available. Outside these layouts each folder stands alone, so subfolders may appear as separate projects. Missing context is selectable as unknown. The filters describe where the agent worked, even if it edited a file elsewhere.
 
+Run the updated `python3 collector/ingest.py` once to index the working directory, Orca metadata and timestamp of existing actions. SQLite keeps the index up to date as actions change. It uses additional disk space. The panel remains read-only and uses the original query when the time window contains fewer than 20,000 actions, the index is missing, or the database contains more than 400 distinct folder and metadata pairs. Both paths show the same results.
+
 ## Inside Orca
 
 Orca panel screenshots with sample data. The Problems filter isolates the denied push, the failed test and the interrupted command.

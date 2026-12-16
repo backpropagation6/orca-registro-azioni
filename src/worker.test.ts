@@ -641,3 +641,78 @@ test('agent statistics: whole scope before agent, outcome and pagination, includ
     })
   } finally { await rimuoviDbFinto(file) }
 })
+
+// Ensure the comparisons exercise the indexed path above the small-window cutoff.
+const storicoAmbiti = `
+  CREATE INDEX azioni_ts ON azioni(ts);
+  WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20000)
+  INSERT INTO azioni(chiave, ts, cartella, strumento, esito, agente)
+  SELECT 'bulk-'||i, (SELECT ts FROM azioni WHERE id=2), '/demo/code/other', 'Read', 'ok', 'demo' FROM n;`
+
+test('indexed contexts preserve menus, pages, search, outcomes and JSON export', async () => {
+  const file = await creaDbFinto({ extraOk: 205 })
+  try {
+    const sqlite = 'node:sqlite'
+    const { DatabaseSync } = await import(sqlite)
+    const update = (sql: string) => {
+      const db = new DatabaseSync(file)
+      try { db.exec(sql) } finally { db.close() }
+    }
+    update(`ALTER TABLE azioni ADD COLUMN cartella TEXT;
+      ALTER TABLE azioni ADD COLUMN orca TEXT;
+      UPDATE azioni SET cartella='/demo/code/app' WHERE id >= 100;
+      UPDATE azioni SET cartella='/demo/code/app', orca='invalid' WHERE id=2;
+      UPDATE azioni SET orca='{"workspace_id":"opaque"}' WHERE id=3;
+      UPDATE azioni SET cartella='/demo/orca/workspaces/app/fix' WHERE id=4;` + storicoAmbiti)
+    await conWorker(file, async w => {
+      const query = async (filters: object): Promise<any> =>
+        w.request('registro.timeline', { periodo: 'all', ...filters })
+      const all = await query({})
+      const progetto = all.progetti.find((o: any) => o.label === 'app').value
+      const workspace = all.workspace.find((o: any) => o.label === 'fix').value
+      const snapshot = async () => {
+        const out = []
+        for (const filters of [{ progetto, pagina: 1 }, { workspace }, { progetto, workspace, soloProblemi: true },
+          { progetto, ricerca: 'git' }, { progetto, ricerca: 'missing' }, { progetto: 'unknown' },
+          { workspace: 'unknown', periodo: '24h' }, { progetto, esito: 'ok', agente: AGENTE_SENTINELLA }]) {
+          const { generatoAl, da, ...t } = await query(filters)
+          assert.ok(t.ok)
+          out.push(t)
+        }
+        const json: any = await w.request('registro.esporta', { formato: 'json', generatoAl: all.generatoAl, workspace })
+        assert.ok(json.ok)
+        assert.deepEqual(JSON.parse(json.dati).map((r: any) => r.id), [4])
+        return [...out, json]
+      }
+      const before = await snapshot()
+      update('CREATE INDEX azioni_ambito_ts ON azioni(cartella, orca, ts)')
+      assert.deepEqual(await snapshot(), before)
+      update("UPDATE azioni SET orca=NULL, cartella=NULL WHERE id=4")
+      assert.equal((await query({ workspace })).totale, 0)
+      assert.equal((await query({ progetto: 'unknown' })).totale, 3)
+    })
+  } finally { await rimuoviDbFinto(file) }
+})
+
+test('indexed contexts: more than 400 raw keys still include the last workspace', async () => {
+  const file = await creaDbFinto({ extraOk: 405 })
+  try {
+    const sqlite = 'node:sqlite'
+    const { DatabaseSync } = await import(sqlite)
+    const db = new DatabaseSync(file)
+    try {
+      db.exec(`ALTER TABLE azioni ADD COLUMN cartella TEXT;
+        ALTER TABLE azioni ADD COLUMN orca TEXT;
+        CREATE INDEX azioni_ambito_ts ON azioni(cartella, orca, ts);
+        UPDATE azioni SET cartella='/demo/code/app', orca='{"pane":' || id || '}' WHERE id>=100;
+        UPDATE azioni SET cartella='/demo/orca/workspaces/app/last' WHERE id=504;` + storicoAmbiti)
+    } finally { db.close() }
+    await conWorker(file, async w => {
+      const t: any = await w.request('registro.timeline', {})
+      const workspace = t.workspace.find((v: any) => v.label === 'last').value
+      const filtered: any = await w.request('registro.timeline', { workspace })
+      assert.equal(filtered.totale, 1)
+      assert.equal(filtered.righe[0].id, 504)
+    })
+  } finally { await rimuoviDbFinto(file) }
+})

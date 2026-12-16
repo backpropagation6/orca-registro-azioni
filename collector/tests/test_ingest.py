@@ -884,6 +884,13 @@ class IngestTest(unittest.TestCase):
             self.assertEqual(righe, {"k1": "com.example.docs", "k2": ""})
             indici = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
             self.assertIn("azioni_url_host", indici)
+            self.assertIn("azioni_ambito_ts", indici)
+            columns = [r[2] for r in con.execute("PRAGMA index_info(azioni_ambito_ts)")]
+            self.assertEqual(columns, ["cartella", "orca", "ts"])
+            plan = con.execute("EXPLAIN QUERY PLAN SELECT id FROM azioni "
+                               "WHERE cartella IS ? AND orca IS ? AND ts >= ? ORDER BY ts DESC, id DESC",
+                               ("/demo", None, "2026-01-01")).fetchall()
+            self.assertTrue(any("SEARCH" in r[-1] and "azioni_ambito_ts" in r[-1] for r in plan), plan)
             self.assertNotIn("azioni_url_url", indici)
             self.assertNotIn("azioni_idx_url", indici)
             piano = " ".join(str(r[-1]) for r in con.execute(

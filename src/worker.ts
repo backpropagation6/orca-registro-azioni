@@ -171,6 +171,40 @@ function opzioniAmbito(mappa: Map<string, string>, assente: string) {
   })).sort((a, b) => a.label.localeCompare(b.label))
 }
 
+// SQLite maintains the raw context keys, including later corrections by the
+// collector. Keep all path interpretation and hashing in contesto/ambito.
+function contestiIndicizzati(db: Db, periodo: string, limiti: unknown[], where: string, params: unknown[]) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND tbl_name='azioni' AND name='azioni_ambito_ts'").get()) return null
+  // A single grouped query costs less than enumerating contexts for small
+  // windows. Probe only the time index, never count or search the whole table.
+  if (!db.prepare(`SELECT 1 FROM azioni WHERE ${periodo} LIMIT 1 OFFSET 19999`).get(...limiti)) return null
+  const from = 'FROM azioni INDEXED BY azioni_ambito_ts'
+  // Jump directly to the next distinct key instead of walking every action.
+  // NULL sorts first and must be handled separately from a strict > comparison.
+  function* valori(col: 'cartella' | 'orca', dir?: unknown): Generator<unknown> {
+    const prefix = col === 'orca' ? 'cartella IS ? AND ' : ''
+    const args = col === 'orca' ? [dir] : []
+    const sql = (cond: string) => `SELECT ${col} AS v ${from} WHERE ${prefix}${cond} ORDER BY ${col} LIMIT 1`
+    const next = db.prepare(sql(`${col} > ?`))
+    let row = db.prepare(sql('1')).get(...args)
+    while (row) {
+      yield row.v
+      row = row.v === null ? db.prepare(sql(`${col} IS NOT NULL`)).get(...args) : next.get(...args, row.v)
+    }
+  }
+  const exists = db.prepare(`SELECT 1 ${from} WHERE cartella IS ? AND orca IS ? AND ${where} LIMIT 1`)
+  const pairs: [unknown, unknown][] = []
+  let visited = 0
+  for (const dir of valori('cartella')) {
+    for (const meta of valori('orca', dir)) {
+      // Bound the SQL expression depth and parameter count on unusual databases.
+      if (++visited > 400) return null
+      if (exists.get(dir, meta, ...params)) pairs.push([dir, meta])
+    }
+  }
+  return pairs
+}
+
 function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: string) => string) {
   const periodo = filtri.periodo ?? '24h'
   const giorni = { '24h': 1, '7d': 7, '30d': 30 }
@@ -185,6 +219,8 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
     p.push(limiti.finoEscluso)
   }
 
+  const periodoSql = w.join(' AND ')
+  const parametriPeriodo = [...p]
   const ricerca = filtri.ricerca?.trim()
   if (ricerca) {
     // INSTR treats %, _ and backslashes literally. EXISTS avoids duplicate actions.
@@ -215,6 +251,23 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
     return a
   }
 
+  const scoped = filtri.progetto || filtri.workspace
+  const pairs = scoped && colonne.has('cartella') && colonne.has('orca')
+    ? contestiIndicizzati(db, periodoSql, parametriPeriodo, w.join(' AND '), p) : null
+  if (pairs) {
+    const condizioni: string[] = []
+    for (const [dir, meta] of pairs) {
+      const a = ambito(dir, meta)
+      progetti.set(a.progetto, a.nome)
+      if (filtri.progetto && filtri.progetto !== a.progetto) continue
+      workspace.set(a.workspace, a.luogo)
+      if (filtri.workspace && filtri.workspace !== a.workspace) continue
+      condizioni.push('(cartella IS ? AND orca IS ?)')
+      p.push(dir, meta)
+    }
+    w.push(condizioni.length ? '(' + condizioni.join(' OR ') + ')' : '0')
+  }
+
   // One aggregation for the global totals, filter options and per-agent outcome counts.
   const statistiche = new Map<string, StatisticaAgente>()
   const agenti = new Set<string>()
@@ -222,16 +275,22 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
   const conteggi: Record<string, number> = Object.create(null)
   let totaleFinestra = 0
   let totale = 0
-  const gruppi = db.prepare(
+  // Indexed filters have already resolved both menus. Only group by agent and
+  // outcome here, without sorting the folder and Orca text for every action.
+  const gruppi = pairs ? db.prepare(
+    `SELECT agente, esito, COUNT(*) AS n FROM azioni WHERE ${w.join(' AND ')} GROUP BY 1, 2`
+  ).all(...p) : db.prepare(
     `SELECT agente, esito, ${cartella} AS dir, ${orca} AS meta, COUNT(*) AS n
      FROM azioni WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3, 4`
   ).all(...p)
   for (const r of gruppi) {
-    const a = ambito(r.dir, r.meta)
-    progetti.set(a.progetto, a.nome)
-    if (filtri.progetto && filtri.progetto !== a.progetto) continue
-    workspace.set(a.workspace, a.luogo)
-    if (filtri.workspace && filtri.workspace !== a.workspace) continue
+    if (!pairs) {
+      const a = ambito(r.dir, r.meta)
+      progetti.set(a.progetto, a.nome)
+      if (filtri.progetto && filtri.progetto !== a.progetto) continue
+      workspace.set(a.workspace, a.luogo)
+      if (filtri.workspace && filtri.workspace !== a.workspace) continue
+    }
     const agente = testo(r.agente)
     const esito = testo(r.esito)
     const n = Number(r.n)
@@ -252,7 +311,7 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
     if (filtri.soloProblemi && chiave === 'ok') continue
     if (!filtri.esito || filtri.esito === chiave) totale += n
   }
-  if (filtri.progetto || filtri.workspace) {
+  if (scoped && !pairs) {
     db.function('registro_ambito', (dir, meta) => {
       const a = ambito(dir, meta)
       return Number((!filtri.progetto || a.progetto === filtri.progetto) &&

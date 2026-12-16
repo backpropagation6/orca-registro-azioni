@@ -22,6 +22,8 @@ Scegli un progetto per restringere l’elenco dei workspace, oppure scegli diret
 
 Il pannello usa il percorso registrato da Orca per il workspace o il worktree e, in sua assenza, la cartella di lavoro dell’azione. Per esempio, `~/code/demo` e `~/orca/workspaces/demo/fix` appartengono al progetto `demo` e sono due workspace distinti. Se Orca fornisce solo un identificativo, questo distingue il workspace. Fuori da queste convenzioni ogni cartella viene trattata separatamente. Una sottocartella può quindi apparire come progetto a sé. Se manca il contesto, puoi filtrare le voci sconosciute. L’attribuzione indica dove lavorava l’agente, anche quando ha modificato un file altrove.
 
+Esegui una volta `python3 collector/ingest.py` aggiornato per indicizzare cartella, metadati Orca e data delle azioni già registrate. SQLite mantiene aggiornato l’indice, che occupa spazio aggiuntivo su disco. Il pannello resta in sola lettura. Se il periodo include meno di 20.000 azioni, manca l’indice o il database supera 400 combinazioni distinte di cartella e metadati, usa la query precedente con gli stessi risultati.
+
 ## Il pannello in Orca
 
 Catture del pannello di Orca con dati di esempio. Il filtro Problemi mostra il push negato, il test fallito e il comando interrotto.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Speed up project and workspace filters with a composite SQLite index. Run the updated collector once to index existing actions.
 - Compare action totals and outcomes by agent across all matching pages, then open an agent’s full timeline.
 - Export all filtered timeline pages to local CSV or JSON files through Orca’s save dialog.
 

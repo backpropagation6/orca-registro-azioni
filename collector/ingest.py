@@ -155,6 +155,7 @@ MIGRAZIONI = [("azioni_url", "esito", "TEXT"), ("azioni", "orca", "TEXT"),  # or
 # Indexes on migrated columns, created after the migrations. The old indexes on the full URL
 # are dropped: no query used them (the panel searches by host, and `LIKE '%...%'` cannot use them).
 INDICI = """
+CREATE INDEX IF NOT EXISTS azioni_ambito_ts ON azioni(cartella, orca, ts);
 CREATE INDEX IF NOT EXISTS azioni_url_host ON azioni_url(host_inv);
 DROP INDEX IF EXISTS azioni_idx_url;
 DROP INDEX IF EXISTS azioni_url_url;
