@@ -28,6 +28,18 @@ Orca panel screenshots with sample data. The Problems filter isolates the denied
 | --- | --- |
 | ![All actions](docs/timeline.png) | ![Problems only](docs/problems.png) |
 
+### Follow a delegation
+
+Look for **Subagent action** or **Delegated work** in the timeline. Open an action to trace its callers, earliest first. Open a parent call to browse the subagent’s direct actions, ten at a time. **Back** returns to the previous page. Links follow the available history even outside the timeline filters.
+
+In this example the coordinator asked a reviewer to check a release. The reviewer delegated the tests. Select the Bash row to inspect the failed command.
+
+<img src="docs/delegation.png" width="370" alt="Sample data showing the coordinator's call and the test subagent's actions">
+
+Update the collector too and run `python3 collector/ingest.py`. This also indexes available transcripts that were already imported. Claude Code needs the subagent metadata’s `toolUseId` and an `Agent` or `Task` call in the same session. Codex needs a parent thread reference in `thread_spawn` and a unique `SubAgentActivity` start event (`started`) for the child thread. Waits and follow-up messages cannot establish who launched the work.
+
+The local `deleghe` table stores only pairs of action keys. Older registries remain readable. Missing sources, other formats or ambiguous evidence can leave actions unlinked. The chain identifies the launch of the subagent without reconstructing the original prompt.
+
 ## Quick start
 
 You'll need Orca 1.4.248+ and Python 3.9+. The collector uses only the Python standard library. You can try it with existing Claude Code or Codex sessions before installing any hooks.

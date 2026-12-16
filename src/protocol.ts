@@ -25,6 +25,8 @@ export interface FiltriTimeline {
 
 /** Una riga della timeline (ts_locale = ora del fuso di sistema, calcolata dal worker). */
 export interface Riga {
+  delegata?: boolean
+  delegante?: boolean
   id: number
   ts: string
   ts_locale: string
@@ -58,8 +60,25 @@ export interface UrlAperto {
   prov_ts_locale: string
 }
 
+export interface PassoDelega {
+  id: number
+  agente: string
+  strumento: string
+  ts_locale: string
+  esito: string
+}
+
+export interface Deleghe {
+  origine: PassoDelega[]
+  figlie: PassoDelega[]
+  pagina: number
+  totale: number
+  limite: number
+}
+
 /** Un'azione per intero: il dettaglio che il pannello apre al tocco di una riga. */
 export interface Azione {
+  deleghe?: Deleghe
   id: number
   ts: string
   ts_locale: string
@@ -138,7 +157,7 @@ declare module 'orca' {
     }
     /** Un'azione per intero (dettaglio di una riga). Sola lettura. */
     'registro.azione': {
-      input: { id: number; lingua?: LinguaUi }
+      input: { id: number; pagina?: number; lingua?: LinguaUi }
       output: RispostaAzione | Errore
     }
     /** Azioni che hanno aperto un URL, con la provenienza. Sola lettura. */

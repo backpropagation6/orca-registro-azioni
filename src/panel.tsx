@@ -32,7 +32,7 @@ import {
   type PanelContext
 } from 'orca'
 import { MAX_RICERCA, periodi, periodoValido, type FiltriTimeline } from './protocol'
-import type { Ambito, Azione, Errore, PrefissiPercorso, RigaApertura, RispostaApertura, RispostaTimeline } from './protocol'
+import type { PassoDelega, Ambito, Azione, Errore, PrefissiPercorso, RigaApertura, RispostaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, testi } from './testi'
 
 const TUTTI = '__tutti__'
@@ -69,6 +69,7 @@ const caricatoAlle = atom('')
 const chiusi = atom<string[]>([])
 /** Dettaglio aperto: l'id della riga toccata e la risposta (null mentre arriva). */
 const dettaglio = atom<{ id: number; stato: Azione | Errore | null } | null>(null)
+const percorso = atom<{ id: number; pagina: number }[]>([])
 let giroDettaglio = 0
 
 // Lingua dell'interfaccia: la dà Orca (`env.locale`, BCP-47). Si rilegge a ogni disegno e a ogni
@@ -162,13 +163,13 @@ export async function cerca(): Promise<void> {
   set(inRicerca, false)
 }
 
-export async function apri(id: number): Promise<void> {
+export async function apri(id: number, pagina = 0): Promise<void> {
   const mio = ++giroDettaglio
   leggiLingua()
   set(dettaglio, { id, stato: null })
   let stato: Azione | Errore
   try {
-    const r = await plugin.request('registro.azione', { id, lingua: linguaCorrente })
+    const r = await plugin.request('registro.azione', { id, lingua: linguaCorrente, ...(pagina ? { pagina } : {}) })
     stato = r.ok ? r.azione : r
   } catch (e) {
     stato = messaggioErrore(e)
@@ -177,7 +178,30 @@ export async function apri(id: number): Promise<void> {
   set(dettaglio, { id, stato })
 }
 
+function segui(id: number) {
+  const d = read(dettaglio)
+  if (!d?.stato || 'ok' in d.stato) return
+  const stack = read(percorso)
+  const precedente = stack.findIndex(x => x.id === id)
+  if (precedente >= 0) {
+    set(percorso, stack.slice(0, precedente))
+    void apri(id, stack[precedente].pagina)
+  } else {
+    set(percorso, [...stack, { id: d.id, pagina: d.stato.deleghe?.pagina ?? 0 }])
+    void apri(id)
+  }
+}
+
+function torna() {
+  const stack = read(percorso)
+  const prima = stack.at(-1)
+  if (!prima) return chiudi()
+  set(percorso, stack.slice(0, -1))
+  void apri(prima.id, prima.pagina)
+}
+
 function chiudi(): void {
+  set(percorso, [])
   giroDettaglio++
   set(dettaglio, null)
 }
@@ -324,13 +348,14 @@ export function chiQuando(agente: string, tsLocale: string, oggi: string, l: Lin
 
 function RigaTimeline(props: { x: RispostaTimeline['righe'][number]; oggi: string }) {
   const x = props.x
+  const contesto = (x.delegata ? ' · ' + T().delegata : '') + (x.delegante ? ' · ' + T().delegante : '')
   const url = x.bersaglio && x.url ? ` · ${breve(senzaPrefissi(x.url), 90)}` : ''
   return (
     <ListItem
       key={`t${x.id}`}
       icon={iconaAgente(x.agente)}
       title={cosa(x.esito, x.strumento, x.bersaglio, x.url)}
-      description={chiQuando(x.agente, x.ts_locale, props.oggi) + url}
+      description={chiQuando(x.agente, x.ts_locale, props.oggi) + contesto + url}
       onPress={() => void apri(x.id)}
     />
   )
@@ -682,12 +707,47 @@ function BloccoAperture() {
   )
 }
 
+function Collegamenti(a: Azione) {
+  const d = a.deleghe
+  if (!d) return <Text muted size="xs">{T().nessunaDelega}</Text>
+  const link = (x: PassoDelega) => (
+    <ListItem key={`link-${x.id}`} icon={iconaAgente(x.agente)}
+      title={`${agenteBreve(x.agente)} · ${x.strumento}`}
+      description={`${x.ts_locale} · ${x.esito} · #${x.id}`} onPress={() => segui(x.id)} />
+  )
+  const inizio = d.pagina * d.limite
+  return (
+    <Stack gap="xs">
+      {d.origine.length > 0 && (
+        <Stack gap="xs">
+          <Text weight="semibold" size="sm">{T().origineDelega}</Text>
+          <List label={T().origineDelega}>{d.origine.map(link)}</List>
+        </Stack>
+      )}
+      {d.totale > 0 && (
+        <Stack gap="xs">
+          <Text weight="semibold" size="sm">
+            {T().azioniDelegate}{T().mostrateLe(migliaia(inizio + 1), migliaia(inizio + d.figlie.length), migliaia(d.totale))}
+          </Text>
+          {d.totale > d.limite && (
+            <Row justify="between">
+              <Button size="sm" variant="outline" disabled={!d.pagina} onPress={() => void apri(a.id, d.pagina - 1)}>{T().precedenti}</Button>
+              <Button size="sm" variant="outline" disabled={inizio + d.figlie.length >= d.totale} onPress={() => void apri(a.id, d.pagina + 1)}>{T().successive}</Button>
+            </Row>
+          )}
+          <List label={T().azioniDelegate}>{d.figlie.map(link)}</List>
+        </Stack>
+      )}
+    </Stack>
+  )
+}
+
 function Dettaglio() {
   const d = read(dettaglio)
   if (!d) return null
   const indietro = (
     <Row>
-      <Button size="sm" variant="ghost" onPress={chiudi}>
+      <Button size="sm" variant="ghost" onPress={torna}>
         {T().indietro}
       </Button>
     </Row>
@@ -723,6 +783,7 @@ function Dettaglio() {
           { label: T().strumento, value: a.strumento }
         ]}
       />
+      {Collegamenti(a)}
       {a.bersaglio ? (
         <Stack gap="xs">
           <Text size="sm" weight="semibold">{T().comandoOBersaglio}</Text>

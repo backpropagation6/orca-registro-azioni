@@ -124,6 +124,14 @@ CREATE TABLE IF NOT EXISTS azioni_prompt_url ( -- URLs in the prompt of an Agent
   prov_descr TEXT,
   UNIQUE(chiave, url_chiave)
 );
+CREATE TABLE IF NOT EXISTS deleghe (
+  figlia TEXT PRIMARY KEY NOT NULL,
+  madre TEXT NOT NULL CHECK(madre <> figlia)
+);
+CREATE INDEX IF NOT EXISTS deleghe_madre ON deleghe(madre);
+CREATE TRIGGER IF NOT EXISTS deleghe_pota AFTER DELETE ON azioni BEGIN
+  DELETE FROM deleghe WHERE figlia=OLD.chiave OR madre=OLD.chiave;
+END;
 CREATE TABLE IF NOT EXISTS sessioni (
   sessione   TEXT PRIMARY KEY,
   runtime    TEXT,
@@ -859,6 +867,124 @@ def ingest_codex(path: Path, orca: dict, titoli: dict) -> tuple[list[dict], dict
 
 # --------------------------------------------------------------------------- ingest
 
+def _avvii_codex(path: Path) -> dict[str, set[str]]:
+    """Only recorded start events. Inherited history, waits and follow-ups are not starts."""
+    avvii: dict[str, set[str]] = {}
+    try:
+        with path.open("rb") as f:
+            for line in f:
+                if b"SubAgentActivity" not in line:
+                    continue
+                try:
+                    record = carica_json(line.decode("utf-8"))
+                except ValueError:
+                    continue
+                if not isinstance(record, dict) or record.get("type") != "event_msg":
+                    continue
+                p = record.get("payload")
+                if not isinstance(p, dict) or p.get("type") != "item_completed":
+                    continue
+                item = p.get("item")
+                if not isinstance(item, dict) or item.get("type") != "SubAgentActivity" or item.get("kind") != "started":
+                    continue
+                child, iid = item.get("agent_thread_id"), item.get("id")
+                if isinstance(child, str) and child and isinstance(iid, str) and iid:
+                    avvii.setdefault(child, set()).add("codex:" + iid)
+    except OSError:
+        return {}
+    return avvii
+
+
+def _deleghe(con: sqlite3.Connection, lavori: list[tuple[str, Path]]) -> int:
+    """Rebuild from the collector's own file list. Never open a path taken from SQLite."""
+    fonti = {(runtime, str(path)): path for runtime, path in lavori
+             if not path.is_symlink() and path.is_file()}
+    gruppi: dict[tuple[str, str, str], list[str]] = {}
+    madri: dict[tuple[str, str, str], str] = {}
+    for runtime, sid, file, key, tool in con.execute(
+            "SELECT runtime,sessione,fonte_file,chiave,strumento FROM azioni"):
+        if (runtime, file) not in fonti:
+            continue
+        if runtime == "codex" or fonti[runtime, file].parent.name == "subagents":
+            gruppi.setdefault((runtime, sid, file), []).append(key)
+        if ((runtime == "claude" and tool in ("Agent", "Task")) or
+                (runtime == "codex" and tool == "SubAgentActivity")):
+            madri[(runtime, sid, key)] = file
+
+    # An import can cover a subset of roots. Do not lose earlier links outside it.
+    precedenti = dict(con.execute("SELECT figlia,madre FROM deleghe"))
+    legami = precedenti.copy()
+    figli_codex: dict[str, dict[str, list[str]]] = {}
+    for (runtime, sid, file), keys in gruppi.items():
+        path = fonti[runtime, file]
+        # An available source must still prove the link on this import.
+        for key in keys:
+            legami.pop(key, None)
+        try:
+            if runtime == "claude" and path.parent.name == "subagents" and path.parent.parent.name == sid:
+                meta = path.with_suffix(".meta.json")
+                if meta.is_symlink() or not meta.is_file():
+                    continue
+                with meta.open("rb") as f:
+                    tu = carica_json(f.read(1048576).decode("utf-8")).get("toolUseId")
+                if not isinstance(tu, str) or not tu:
+                    continue
+                parent = "claude:" + tu
+                origin = madri.get((runtime, sid, parent))
+                if origin and origin != file:
+                    legami.update((key, parent) for key in keys)
+            elif runtime == "codex":
+                with path.open("rb") as f:
+                    raw = f.readline(2097152)
+                if b"thread_spawn" not in raw:
+                    continue
+                header = carica_json(raw.decode("utf-8"))
+                if header.get("type") != "session_meta":
+                    continue
+                p = header.get("payload")
+                if (p.get("id") or p.get("session_id")) != sid:
+                    continue
+                spawn = p.get("source", {}).get("subagent", {}).get("thread_spawn", {})
+                parent = spawn.get("parent_thread_id")
+                if isinstance(parent, str) and parent and parent != sid and p.get("parent_thread_id", parent) == parent:
+                    figli_codex.setdefault(parent, {}).setdefault(sid, []).extend(keys)
+        except (OSError, ValueError, AttributeError):
+            continue
+
+    for sid, children in figli_codex.items():
+        starts: dict[str, set[str]] = {}
+        for file in {f for (rt, s, _), f in madri.items() if rt == "codex" and s == sid}:
+            for child, candidates in _avvii_codex(fonti["codex", file]).items():
+                for key in candidates:
+                    if madri.get(("codex", sid, key)) == file:
+                        starts.setdefault(child, set()).add(key)
+        for child, keys in children.items():
+            matches = starts.get(child, set())
+            if len(matches) == 1:
+                legami.update((key, next(iter(matches))) for key in keys)
+
+    # Discard the whole path on cycles or an unreasonable nesting depth.
+    valide = []
+    for key, parent in legami.items():
+        seen = {key}
+        cur = parent
+        while cur in legami and cur not in seen and len(seen) < 64:
+            seen.add(cur)
+            cur = legami[cur]
+        if cur not in legami:
+            valide.append((key, parent))
+    if dict(valide) == precedenti:
+        return len(valide)
+    with con:
+        aggiornate = dict(valide)
+        con.executemany("DELETE FROM deleghe WHERE figlia=?",
+                        [(k,) for k in precedenti if k not in aggiornate])
+        con.executemany("INSERT INTO deleghe(figlia,madre) VALUES (?,?) "
+                        "ON CONFLICT(figlia) DO UPDATE SET madre=excluded.madre",
+                        [(k, v) for k, v in valide if precedenti.get(k) != v])
+    return len(valide)
+
+
 def _orca_sessioni(con: sqlite3.Connection) -> int:
     """One name per session: the Claude actions of a session that already has an `orca/` action
             with source `direct` get the prefix too (records without entrypoint, files read before
@@ -1209,6 +1335,7 @@ def _ingest(args) -> int:
     # after transcripts and hook: the direct `orca/` row of a session can only come from the hook
     try:
         _orca_sessioni(con)
+        _deleghe(con, lavori)
     except sqlite3.OperationalError as e:
         con.rollback()
         if _bloccato(e):

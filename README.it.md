@@ -28,6 +28,18 @@ Catture del pannello di Orca con dati di esempio. Il filtro Problemi mostra il p
 | --- | --- |
 | ![Tutte le azioni](docs/timeline.png) | ![Solo i problemi](docs/problems.png) |
 
+### Seguire una delega
+
+Nella timeline cerca **Su delega** o **Ha delegato**. Apri un’azione per risalire alle chiamate che l’hanno avviata, dalla prima alla più vicina. Apri una chiamata madre per vedere le azioni dirette del subagente, dieci alla volta. **Indietro** torna alla pagina precedente. I collegamenti seguono lo storico disponibile anche fuori dai filtri della timeline.
+
+Nell’esempio il coordinatore ha incaricato il revisore, che ha delegato i test. Apri la riga Bash per vedere quale comando ha dato errore.
+
+<img src="docs/delegation.png" width="370" alt="Esempio con dati fittizi, chiamata del coordinatore e azioni del subagente incaricato dei test">
+
+Aggiorna anche il raccoglitore ed esegui `python3 collector/ingest.py`. Il comando indicizza anche le fonti già importate ancora disponibili. Per Claude Code occorrono il `toolUseId` nel file di metadati del subagente e la chiamata `Agent` o `Task` della stessa sessione. Per Codex servono il riferimento al thread madre in `thread_spawn` e un unico evento `SubAgentActivity` di tipo `started` per il thread figlio. Le attese e i messaggi successivi non provano chi ha avviato il lavoro.
+
+La tabella locale `deleghe` contiene solo coppie di chiavi di azioni. I registri precedenti restano leggibili. Un collegamento assente può dipendere da fonti mancanti, formati diversi o prove ambigue. La catena indica chi ha avviato il subagente, senza ricostruire il testo della richiesta originale.
+
 ## Guida rapida
 
 Servono Orca 1.4.248 o successivo e Python 3.9 o successivo. Il raccoglitore usa solo la libreria standard di Python. Puoi provarlo sulle sessioni esistenti di Claude Code o Codex prima di installare gli hook.

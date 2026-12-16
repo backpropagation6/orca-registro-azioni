@@ -444,3 +444,35 @@ test('project switch clears workspace and paging but keeps search, time, agent a
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
+
+test('delegations: open parent, follow child and return to the original page', async () => {
+  const link = (id: number) => ({ id, agente: 'claude:demo', strumento: id === 1 ? 'Agent' : 'Read',
+    ts_locale: '2026-12-09 10:00:00', esito: 'ok' })
+  const requests: number[][] = []
+  const host = mockHost({ requests: {
+    'registro.timeline': () => ({ ok: true, righe: [riga(1, 'claude:demo', 'negato')],
+      totale: 1, totaleFinestra: 1, limite: 200, agenti: ['claude:demo'], esiti: ['negato'],
+      conteggi: { negato: 1 }, oggi: '2026-12-09', da: '', generatoAl: '' }),
+    'registro.azione': ({ id, pagina = 0 }: { id: number; pagina?: number }) => {
+      requests.push([id, pagina])
+      return { ok: true, azione: { ...riga(id, 'claude:demo', 'ok'), runtime: 'claude', sessione: 's',
+        titolo: 'demo', bersaglioTagliato: false, urls: [], deleghe: id === 1 ?
+          { origine: [], figlie: [link(pagina ? 3 : 2)], totale: 2, pagina, limite: 1 } :
+          { origine: [link(1)], figlie: [], totale: 0, pagina, limite: 1 } } }
+    }
+  } })
+  const view = await mount(panel, { host, locale: 'it-IT' })
+  await view.press({ testId: 't1' })
+  await view.press({ text: 'Più vecchie' })
+  await view.press({ testId: 'link-3' })
+  assert.match(JSON.stringify(view.tree()), /Chi ha delegato/)
+  await view.press({ text: '‹ Indietro' })
+  assert.deepEqual(requests.at(-1), [1, 1])
+  await view.press({ testId: 'link-3' })
+  await view.press({ testId: 'link-1' })
+  assert.deepEqual(requests.at(-1), [1, 1])
+  await view.press({ text: '‹ Indietro' })
+  assert.deepEqual(chiavi(view, 't'), ['t1'])
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})

@@ -6,7 +6,7 @@
 // collector/ingest.py (lo schema del database): se lì cambia lo schema, va aggiornato anche qui.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { MAX_RICERCA, periodoValido, type FiltriTimeline } from './protocol'
-import type { Azione, Errore, PrefissiPercorso, Riga, RigaApertura, RispostaTimeline } from './protocol'
+import type { Deleghe, PassoDelega, Azione, Errore, PrefissiPercorso, Riga, RigaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, linguaValida, testi } from './testi'
 
 export const DB_PREDEFINITO = '~/.local/state/registro-azioni/azioni.db'
@@ -264,14 +264,20 @@ export function timeline(
   }
   const where = w.join(' AND ')
   const pagina = Math.min(filtri.pagina ?? 0, Math.max(0, Math.ceil(totale / LIMITE_RIGHE) - 1))
+  const indicatori = indiceDeleghe(db)
+    ? `, EXISTS(SELECT 1 FROM deleghe d WHERE d.figlia=azioni.chiave) AS delegata,
+         EXISTS(SELECT 1 FROM deleghe d WHERE d.madre=azioni.chiave) AS delegante`
+    : ''
   const righe: Riga[] = db
     .prepare(
-      `SELECT id, ts, agente, strumento, substr(bersaglio,1,160) AS bersaglio, url, esito
+      `SELECT id, ts, agente, strumento, substr(bersaglio,1,160) AS bersaglio, url, esito${indicatori}
        FROM azioni WHERE ${where} ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?`
     )
     .all(...p, LIMITE_RIGHE, pagina * LIMITE_RIGHE)
     .map((r) => ({
       id: Number(r.id),
+      ...(r.delegata ? { delegata: true } : {}),
+      ...(r.delegante ? { delegante: true } : {}),
       ts: testo(r.ts),
       ts_locale: tsLocale(r.ts, fuso),
       agente: testo(r.agente),
@@ -407,8 +413,41 @@ function cercaAperture(
   return { righe: out, troncato: false, parziale: true }
 }
 
+function indiceDeleghe(db: Db): boolean {
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='deleghe'").get()
+}
+
+function deleghe(db: Db, chiave: string, indice: number): Deleghe | undefined {
+  if (!indiceDeleghe(db)) return
+  const passo = (x: Record<string, unknown>): PassoDelega => ({
+    id: Number(x.id), agente: testo(x.agente), strumento: testo(x.strumento),
+    ts_locale: tsLocale(x.ts), esito: testo(x.esito)
+  })
+  const campi = 'a.id, a.chiave, a.ts, a.agente, a.strumento, a.esito'
+  const madre = db.prepare(`SELECT ${campi} FROM deleghe d JOIN azioni a ON a.chiave=d.madre WHERE d.figlia=?`)
+  const origine: PassoDelega[] = []
+  const visti = new Set([chiave])
+  let corrente = chiave
+  for (;;) {
+    const m = madre.get(corrente)
+    if (!m) break
+    corrente = testo(m.chiave)
+    if (visti.has(corrente) || origine.length >= 64) return
+    visti.add(corrente)
+    origine.push(passo(m))
+  }
+  const join = 'FROM deleghe d JOIN azioni a ON a.chiave=d.figlia WHERE d.madre=?'
+  const totale = Number(db.prepare(`SELECT count(*) AS n ${join}`).get(chiave)?.n ?? 0)
+  if (!totale && !origine.length) return
+  const limite = 10
+  const pagina = Math.min(indice, Math.max(0, Math.ceil(totale / limite) - 1))
+  const figlie = db.prepare(`SELECT ${campi} ${join} ORDER BY a.ts DESC, a.id DESC LIMIT ? OFFSET ?`)
+    .all(chiave, limite, pagina * limite).map(passo)
+  return { origine: origine.reverse(), figlie, totale, pagina, limite }
+}
+
 /** Un'azione per intero, con gli URL che ha aperto; null se l'id non c'è. */
-export function azione(db: Db, id: number): Azione | null {
+export function azione(db: Db, id: number, pagina = 0): Azione | null {
   const r = db
     .prepare(
       `SELECT a.id, a.chiave, a.ts, a.agente, a.runtime, a.sessione, s.titolo, a.strumento,
@@ -429,6 +468,7 @@ export function azione(db: Db, id: number): Azione | null {
       prov_descr: testo(u.prov_descr).slice(0, 2000),
       prov_ts_locale: u.prov_ts ? tsLocale(u.prov_ts) : ''
     }))
+  const collegamenti = deleghe(db, testo(r.chiave), pagina)
   return {
     id: Number(r.id),
     ts: testo(r.ts),
@@ -442,7 +482,8 @@ export function azione(db: Db, id: number): Azione | null {
     bersaglioTagliato: Number(r.lunghezza ?? 0) > MAX_BERSAGLIO,
     url: testo(r.url),
     esito: testo(r.esito),
-    urls
+    urls,
+    ...(collegamenti ? { deleghe: collegamenti } : {})
   }
 }
 
@@ -537,14 +578,20 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('registro.azione', async (input) => {
     const lingua = linguaDi(input)
     const id = input?.id
-    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0) {
+    const pagina = input?.pagina === undefined ? 0 : input.pagina
+    if (!Number.isSafeInteger(pagina) || pagina < 0 || typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0) {
       return { ok: false as const, errore: testi(lingua).azioneNonValida }
     }
     return conDb(orca, lingua, (db) => {
-      const a = azione(db, id)
-      return a
-        ? { ok: true as const, azione: a }
-        : { ok: false as const, errore: testi(lingua).azioneNonTrovata(id) }
+      db.exec('BEGIN')
+      try {
+        const a = azione(db, id, pagina)
+        return a
+          ? { ok: true as const, azione: a }
+          : { ok: false as const, errore: testi(lingua).azioneNonTrovata(id) }
+      } finally {
+        db.exec('ROLLBACK')
+      }
     })
   })
 

@@ -413,6 +413,9 @@ def scenari_review(tmp: Path) -> None:
 
     # N4: with two nested delegations the followed URL is the same up to the parent
     c2 = sqlite3.connect(db)
+    edges = dict(c2.execute("SELECT figlia,madre FROM deleghe"))
+    check(edges.get("claude:toolu_NIDOFETCH") == "claude:toolu_NIDO_B" and
+          edges.get("claude:toolu_NIDO_B") == "claude:toolu_NIDO_A", "N4: missing nested delegation")
     nf = c2.execute("SELECT prov_tipo, prov_rif FROM azioni WHERE chiave='claude:toolu_NIDOFETCH'").fetchone()
     nb = c2.execute("SELECT prov_tipo FROM azioni_prompt_url WHERE chiave='claude:toolu_NIDO_B'").fetchone()
     na = c2.execute("SELECT prov_tipo FROM azioni_prompt_url WHERE chiave='claude:toolu_NIDO_A'").fetchone()
@@ -627,6 +630,54 @@ def scenari_hook_intero(tmp: Path) -> None:
 
 
 class IngestTest(unittest.TestCase):
+    def test_delegations(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            db = base / "state" / "azioni.db"
+            cx = base / "codex"
+            ts = "2026-12-10T09:30:00Z"
+
+            def meta(sid, **extra):
+                return {"type": "session_meta", "timestamp": ts, "payload": {"id": sid, **extra}}
+
+            def event(iid, kind, child):
+                return {"type": "event_msg", "timestamp": ts, "payload": {"type": "item_completed",
+                        "item": {"id": iid, "type": "SubAgentActivity", "kind": kind, "agent_thread_id": child}}}
+
+            def run():
+                res = cli(db, "--codex-dir", str(cx), "--claude-dir", str(base / "claude"))
+                self.assertEqual(res.returncode, 0, res.stderr)
+                with sqlite3.connect(db) as con:
+                    return dict(con.execute("SELECT figlia,madre FROM deleghe"))
+
+            parent = [meta("parent"), event("launch", "started", "child"), event("wait", "completed", "child")]
+            jl(cx / "p.jsonl", parent)
+            spawn = {"subagent": {"thread_spawn": {"parent_thread_id": "parent"}}}
+            jl(cx / "c.jsonl", [meta("child", source=spawn, parent_thread_id="parent"),
+                                event("work", "interacted", "other")])
+            self.assertEqual(run(), {"codex:work": "codex:launch"})
+            self.assertEqual(run(), {"codex:work": "codex:launch"})
+            jl(cx / "p.jsonl", parent + [event("second", "started", "child")])
+            self.assertEqual(run(), {})
+            sub = base / "claude" / "project" / "session" / "subagents"
+            for name, other in [("A", "B"), ("B", "A")]:
+                jl(sub / (name + ".jsonl"), [assistant("session", ts, [
+                    {"type": "tool_use", "name": "Agent", "id": name, "input": {}}], name)])
+                (sub / (name + ".meta.json")).write_text(json.dumps({"toolUseId": other}))
+            self.assertEqual(run(), {})
+            jl(base / "claude" / "project" / "root.jsonl", [assistant("session", ts, [
+                {"type": "tool_use", "name": "Task", "id": "root", "input": {}}], "u")])
+            (sub / "A.meta.json").write_text(json.dumps({"toolUseId": "root"}))
+            self.assertEqual(run(), {"claude:A": "claude:root", "claude:B": "claude:A"})
+            (sub / "A.meta.json").write_text(json.dumps({"toolUseId": "absent"}))
+            self.assertEqual(run(), {"claude:B": "claude:A"})
+            (sub / "A.meta.json").write_text(json.dumps({"toolUseId": "root"}))
+            self.assertEqual(len(run()), 2)
+            with sqlite3.connect(db) as con:
+                con.execute("DELETE FROM azioni WHERE chiave='claude:A'")
+                self.assertEqual(con.execute("SELECT count(*) FROM deleghe").fetchone()[0], 0)
+
+
     def setUp(self):
         FALLITI.clear()
         self.tmp = Path(tempfile.mkdtemp(prefix="test-ingest-"))

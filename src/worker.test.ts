@@ -487,3 +487,41 @@ test('old schemas can still filter unidentified workspaces', async () => {
     })
   } finally { await rimuoviDbFinto(file) }
 })
+
+test('delegations: legacy database, ordered ancestry, direct children, paging and cycles', async () => {
+  const file = await creaDbFinto({ extraOk: 12 })
+  try {
+    await conWorker(file, async (w) => {
+      const legacy: any = await w.request('registro.azione', { id: 2 })
+      assert.equal(legacy.azione.deleghe, undefined)
+    })
+    const sqlite = 'node:sqlite'
+    const { DatabaseSync } = await import(sqlite)
+    const db = new DatabaseSync(file)
+    try {
+      db.exec(`CREATE TABLE deleghe(figlia TEXT PRIMARY KEY, madre TEXT);
+        UPDATE azioni SET strumento='Agent' WHERE id IN (1,2);
+        INSERT INTO deleghe VALUES ('k2','k1');
+        INSERT INTO deleghe SELECT chiave,'k2' FROM azioni WHERE id>=100;`)
+      await conWorker(file, async (w) => {
+        const get = async (id: number, pagina = 0): Promise<any> => w.request('registro.azione', { id, pagina })
+        const timeline: any = await w.request('registro.timeline', { periodo: 'all' })
+        const nested = timeline.righe.find((x: any) => x.id === 2)
+        assert.equal(nested.delegata, true)
+        assert.equal(nested.delegante, true)
+        const leaf = (await get(100)).azione.deleghe
+        assert.deepEqual(leaf.origine.map((n: any) => n.id), [1, 2])
+        assert.equal(leaf.totale, 0)
+        const first = (await get(2)).azione.deleghe
+        const last = (await get(2, 1)).azione.deleghe
+        assert.equal(first.totale, 12)
+        assert.equal(first.figlie.length, 10)
+        assert.equal(last.figlie.length, 2)
+        assert.equal(new Set([...first.figlie, ...last.figlie].map(n => n.id)).size, 12)
+        assert.equal((await get(2, -1)).ok, false)
+        db.exec("INSERT INTO deleghe VALUES ('k1','k2')")
+        assert.equal((await get(100)).azione.deleghe, undefined)
+      })
+    } finally { db.close() }
+  } finally { await rimuoviDbFinto(file) }
+})

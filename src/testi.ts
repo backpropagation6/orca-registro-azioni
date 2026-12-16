@@ -98,6 +98,11 @@ export interface Messaggi {
   provenienza: (tipo: string, descr: string, ora: string) => string
   nessunaProvenienza: string
   // detail
+  delegata: string
+  delegante: string
+  origineDelega: string
+  azioniDelegate: string
+  nessunaDelega: string
   indietro: string
   caricamentoAzione: string
   azione: string
@@ -191,6 +196,11 @@ const it: Messaggi = {
   chiRicercaInCorso: 'Ricerca in corso',
   provenienza: (tipo, d, ora) => `da ${tipo}: ${d}${ora ? ` (${ora})` : ''}`,
   nessunaProvenienza: 'nessuna provenienza registrata',
+  delegata: 'Su delega',
+  delegante: 'Ha delegato',
+  origineDelega: 'Chi ha delegato · dalla prima chiamata',
+  azioniDelegate: 'Azioni dirette del subagente',
+  nessunaDelega: 'Nessun collegamento di delega verificabile nel registro.',
   indietro: '‹ Indietro',
   caricamentoAzione: "Caricamento dell'azione",
   azione: 'Azione',
@@ -284,6 +294,11 @@ const en: Messaggi = {
   chiRicercaInCorso: 'Searching',
   provenienza: (tipo, d, ora) => `from ${tipo}: ${d}${ora ? ` (${ora})` : ''}`,
   nessunaProvenienza: 'no provenance recorded',
+  delegata: 'Subagent action',
+  delegante: 'Delegated work',
+  origineDelega: 'Delegated by · earliest call first',
+  azioniDelegate: 'Direct subagent actions',
+  nessunaDelega: 'No verifiable delegation link in this registry.',
   indietro: '‹ Back',
   caricamentoAzione: 'Loading the action',
   azione: 'Action',
