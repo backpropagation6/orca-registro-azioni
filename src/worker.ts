@@ -205,6 +205,27 @@ function contestiIndicizzati(db: Db, periodo: string, limiti: unknown[], where: 
   return pairs
 }
 
+// detail=none supports individual trigrams. Quote each one as data. Sampling
+// bounds MATCH complexity for long inputs. INSTR below verifies the full literal.
+function trigrammi(db: Db, ricerca: string): string | null {
+  const chars = Array.from(ricerca)
+  if (chars.length < 3 || !db.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='azioni_ricerca'"
+  ).get()) return null
+  try {
+    db.prepare('SELECT rowid FROM azioni_ricerca WHERE azioni_ricerca MATCH ? LIMIT 0').all('"abc"')
+  } catch (e) {
+    if (/no such (module: fts5|tokenizer: trigram)/i.test(msg(e))) return null
+    throw e
+  }
+  const terms = new Set<string>()
+  const last = chars.length - 3
+  for (const i of [0, Math.floor(last / 2), last]) {
+    terms.add('"' + chars.slice(i, i + 3).join('').replace(/"/g, '""') + '"')
+  }
+  return [...terms].join(' AND ')
+}
+
 function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: string) => string) {
   const periodo = filtri.periodo ?? '24h'
   const giorni = { '24h': 1, '7d': 7, '30d': 30 }
@@ -222,6 +243,15 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
   const periodoSql = w.join(' AND ')
   const parametriPeriodo = [...p]
   const ricerca = filtri.ricerca?.trim()
+  // A global posting list can be much larger than a short date range.
+  // Prefer the time index whenever the window excludes older or newer rows.
+  const intero = !da || (ricerca && !limiti && !db.prepare(
+    'SELECT 1 FROM azioni WHERE ts < ? LIMIT 1'
+  ).get(da))
+  const match = ricerca && intero ? trigrammi(db, ricerca) : null
+  const candidati = `id IN (SELECT rowid FROM azioni_ricerca WHERE azioni_ricerca MATCH ?
+    UNION ALL SELECT a.id FROM azioni_url u CROSS JOIN azioni a ON a.chiave=u.chiave
+    WHERE instr(lower(u.url), lower(?)) > 0)`
   if (ricerca) {
     // INSTR treats %, _ and backslashes literally. EXISTS avoids duplicate actions.
     w.push(`(instr(lower(bersaglio), lower(?)) > 0 OR instr(lower(url), lower(?)) > 0
@@ -252,7 +282,7 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
   }
 
   const scoped = filtri.progetto || filtri.workspace
-  const pairs = scoped && colonne.has('cartella') && colonne.has('orca')
+  const pairs = scoped && !match && colonne.has('cartella') && colonne.has('orca')
     ? contestiIndicizzati(db, periodoSql, parametriPeriodo, w.join(' AND '), p) : null
   if (pairs) {
     const condizioni: string[] = []
@@ -277,12 +307,14 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
   let totale = 0
   // Indexed filters have already resolved both menus. Only group by agent and
   // outcome here, without sorting the folder and Orca text for every action.
+  const condizioniGruppi = match ? [...w, candidati] : w
+  const parametriGruppi = match ? [...p, match, ricerca] : p
   const gruppi = pairs ? db.prepare(
     `SELECT agente, esito, COUNT(*) AS n FROM azioni WHERE ${w.join(' AND ')} GROUP BY 1, 2`
   ).all(...p) : db.prepare(
     `SELECT agente, esito, ${cartella} AS dir, ${orca} AS meta, COUNT(*) AS n
-     FROM azioni WHERE ${w.join(' AND ')} GROUP BY 1, 2, 3, 4`
-  ).all(...p)
+     FROM azioni WHERE ${condizioniGruppi.join(' AND ')} GROUP BY 1, 2, 3, 4`
+  ).all(...parametriGruppi)
   for (const r of gruppi) {
     if (!pairs) {
       const a = ambito(r.dir, r.meta)
@@ -310,6 +342,14 @@ function selezione(db: Db, filtri: FiltriTimeline, adesso: Date, digest: (key: s
     conteggi[chiave] = (conteggi[chiave] ?? 0) + n
     if (filtri.soloProblemi && chiave === 'ok') continue
     if (!filtri.esito || filtri.esito === chiave) totale += n
+  }
+  // For a dense result the timestamp index can fetch a page directly.
+  // Avoid sorting all matching IDs a second time for the first page.
+  if (!totale) {
+    w.push('0')
+  } else if (match && (totale < 2000 || filtri.pagina)) {
+    w.push(candidati)
+    p.push(match, ricerca)
   }
   if (scoped && !pairs) {
     db.function('registro_ambito', (dir, meta) => {

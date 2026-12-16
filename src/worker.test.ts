@@ -716,3 +716,48 @@ test('indexed contexts: more than 400 raw keys still include the last workspace'
     })
   } finally { await rimuoviDbFinto(file) }
 })
+
+test('trigram search agrees with literal search across pages, scopes, URL edits and exports', async () => {
+  const file = await creaDbFinto({ extraOk: 2010 })
+  try {
+    const sqlite = 'node:sqlite'
+    const { DatabaseSync } = await import(sqlite)
+    const update = (sql: string) => {
+      const db = new DatabaseSync(file)
+      try { db.exec(sql) } finally { db.close() }
+    }
+    update(`UPDATE azioni SET bersaglio='ßÄÉ "OR" 🚀🌍a fooXbar %_x' WHERE id=1;
+      INSERT INTO azioni_url(chiave,url) VALUES ('k3','https://docs.example.org/extra'),
+        ('k3','https://docs.example.org/extra2')`)
+    await conWorker(file, async w => {
+      const search = async (ricerca: string, extra = {}) => {
+        const r: any = await w.request('registro.timeline', { periodo: 'all', ricerca, ...extra })
+        assert.equal(r.ok, true)
+        const { generatoAl, ...rest } = r
+        return rest
+      }
+      const snapshot = async () => {
+        const rows = []
+        for (const q of ['GIT push', 'extra', 'example.it', '%_x', '"OR"', '🚀🌍a', 'ßÄÉ', 'ßäé',
+          'fooXbar', 'foo bar', 'foo AND bar', 'a', 'it', 'git*', 'abc" OR "xyz', 'file']) {
+          rows.push(await search(q))
+        }
+        rows.push(await search('file', { pagina: 2, workspace: 'unknown' }))
+        rows.push(await search('example.it', { soloProblemi: true, agente: AGENTE_SENTINELLA }))
+        const json: any = await w.request('registro.esporta', {
+          generatoAl: new Date().toISOString(), formato: 'json', periodo: 'all', ricerca: 'extra'
+        })
+        assert.equal(json.totale, 1)
+        return [...rows, json]
+      }
+      const before = await snapshot()
+      update(`CREATE VIRTUAL TABLE azioni_ricerca USING fts5(bersaglio,url,content='azioni',
+        content_rowid='id',tokenize='trigram',detail=none,columnsize=0);
+        INSERT INTO azioni_ricerca(azioni_ricerca) VALUES('rebuild')`)
+      assert.deepEqual(await snapshot(), before)
+      update("DELETE FROM azioni_url WHERE url LIKE '%/extra%'")
+      assert.equal((await search('extra')).totale, 0)
+      assert.equal((await search('fooXbar', { periodo: '24h' })).totale, 0)
+    })
+  } finally { await rimuoviDbFinto(file) }
+})

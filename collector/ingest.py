@@ -301,6 +301,43 @@ def _prepara_destinazione(p: Path):
                                                stringi_cartella=(p.parent == DB_PREDEFINITO.parent))
 
 
+# The index stores trigram postings only. External content stays in azioni.
+# Rebuild and install the triggers atomically so a reader never sees a partial index.
+RICERCA_SQL = """
+CREATE VIRTUAL TABLE azioni_ricerca USING fts5(
+  bersaglio, url, content='azioni', content_rowid='id',
+  tokenize='trigram', detail=none, columnsize=0
+);
+INSERT INTO azioni_ricerca(azioni_ricerca) VALUES('rebuild');
+CREATE TRIGGER ricerca_insert AFTER INSERT ON azioni BEGIN
+  INSERT INTO azioni_ricerca(rowid,bersaglio,url) VALUES(new.id,new.bersaglio,new.url);
+END;
+CREATE TRIGGER ricerca_delete AFTER DELETE ON azioni BEGIN
+  INSERT INTO azioni_ricerca(azioni_ricerca,rowid,bersaglio,url)
+    VALUES('delete',old.id,old.bersaglio,old.url);
+END;
+CREATE TRIGGER ricerca_update AFTER UPDATE OF id,bersaglio,url ON azioni
+WHEN old.id IS NOT new.id OR old.bersaglio IS NOT new.bersaglio OR old.url IS NOT new.url BEGIN
+  INSERT INTO azioni_ricerca(azioni_ricerca,rowid,bersaglio,url)
+    VALUES('delete',old.id,old.bersaglio,old.url);
+  INSERT INTO azioni_ricerca(rowid,bersaglio,url) VALUES(new.id,new.bersaglio,new.url);
+END;
+"""
+
+
+def indice_ricerca(con: sqlite3.Connection) -> None:
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='azioni_ricerca'").fetchone():
+        return
+    try:
+        con.executescript("BEGIN IMMEDIATE;\n" + RICERCA_SQL + "COMMIT;")
+    except sqlite3.Error as exc:
+        con.rollback()
+        # Some system builds lack FTS5 or the trigram tokenizer.
+        if not isinstance(exc, sqlite3.OperationalError) or not any(
+                msg in str(exc) for msg in ("no such module: fts5", "no such tokenizer: trigram")):
+            raise
+
+
 def apri_scrittura(p: Path) -> sqlite3.Connection:
     fd, p = _prepara_destinazione(p)  # from here on `p` is the resolved path: no symlink in it
     try:
@@ -328,6 +365,7 @@ def apri_scrittura(p: Path) -> sqlite3.Connection:
         if col not in {r[1] for r in con.execute(f"PRAGMA table_info({tab})")}:
             con.execute(f"ALTER TABLE {tab} ADD COLUMN {col} {tipo}")
     con.executescript(INDICI)
+    indice_ricerca(con)
     righe = con.execute("SELECT rowid, url FROM azioni_url WHERE host_inv IS NULL").fetchall()
     con.executemany("UPDATE azioni_url SET host_inv=? WHERE rowid=?", [(host_inverso(u), r) for r, u in righe])
     con.commit()

@@ -16,6 +16,10 @@ Passa a **Tutte** per includere le azioni riuscite. Con **Più vecchie** e **Pi�
 
 La ricerca confronta il testo letterale con i bersagli e tutti gli URL registrati, inclusi quelli secondari. Ignora le maiuscole per le lettere ASCII. Gli argomenti rimossi e i valori mascherati restano esclusi. Il plugin non salva le ricerche sul disco.
 
+Esegui una volta `python3 collector/ingest.py` aggiornato per creare l’indice locale FTS5 a trigrammi se SQLite lo supporta. Nelle ricerche su tutto lo storico, l’indice restringe l’elenco dei bersagli e degli URL principali da controllare. Gli URL secondari vengono verificati separatamente. La ricerca letterale continua a funzionare anche con uno o due caratteri, periodi più brevi e registri senza indice.
+
+L’indice occupa spazio su disco e contiene frammenti del testo registrato. Proteggilo insieme al database. SQLite lo aggiorna automaticamente quando le azioni vengono aggiunte, modificate o eliminate. Dopo la creazione dell’indice, tutti i programmi che scrivono nel registro devono usare SQLite con supporto FTS5 a trigrammi.
+
 ### Progetto e workspace
 
 Scegli un progetto per restringere l’elenco dei workspace, oppure scegli direttamente un workspace. Cambiando progetto si azzera il workspace. Entrambi i filtri ripartono dalla prima pagina e mantengono periodo, ricerca, agente ed esito. Le selezioni restano in memoria finché il pannello è montato.

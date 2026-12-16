@@ -863,6 +863,48 @@ class IngestTest(unittest.TestCase):
         scenari_settima(self.tmp)
         self.done()
 
+    def test_trigram_migration_and_maintenance(self):
+        with sqlite3.connect(":memory:") as con:
+            con.executescript(R.SCHEMA)
+            insert = ("INSERT INTO azioni(id,chiave,runtime,sessione,strumento,bersaglio,url) "
+                      "VALUES(?,?,'codex','demo','Read',?,?)")
+            con.execute(insert, (1, "old", "abc", None))
+            con.commit()
+            R.indice_ricerca(con)
+            if not con.execute("SELECT 1 FROM sqlite_master WHERE name='azioni_ricerca'").fetchone():
+                self.skipTest("SQLite without FTS5 trigram")
+            R.indice_ricerca(con)
+
+            def hits(term):
+                return list(con.execute("SELECT rowid FROM azioni_ricerca WHERE azioni_ricerca MATCH ?", (term,)))
+
+            self.assertEqual(hits("abc"), [(1,)])
+            con.execute(insert, (2, "new", None, "https://example.org/xyz"))
+            con.execute("UPDATE azioni SET bersaglio='def' WHERE id=1")
+            con.commit()
+            self.assertEqual(hits("abc"), [])
+            self.assertEqual(hits("def"), [(1,)])
+            self.assertEqual(hits("xyz"), [(2,)])
+            con.execute("UPDATE azioni SET url=NULL WHERE id=2")
+            self.assertEqual(hits("xyz"), [])
+            con.rollback()
+            self.assertEqual(hits("xyz"), [(2,)])
+            con.execute("DELETE FROM azioni WHERE id=1")
+            self.assertEqual(hits("def"), [])
+            con.execute("INSERT INTO azioni_ricerca(azioni_ricerca,rank) VALUES('integrity-check',1)")
+
+    def test_missing_trigram_keeps_registry_writable(self):
+        original = R.RICERCA_SQL
+        try:
+            with sqlite3.connect(":memory:") as con:
+                con.executescript(R.SCHEMA)
+                R.RICERCA_SQL = original.replace("tokenize='trigram'", "tokenize='trigram_missing'")
+                R.indice_ricerca(con)
+                self.assertFalse(con.execute("SELECT 1 FROM sqlite_master WHERE name LIKE 'ricerca_%'").fetchall())
+                con.execute("INSERT INTO azioni(chiave,runtime,sessione,strumento) VALUES('x','a','s','Read')")
+        finally:
+            R.RICERCA_SQL = original
+
     def test_host_column_is_added_and_filled_on_an_existing_database(self):
         # a database written before host_inv existed: the old schema, its migrations, two URL rows
         db = self.tmp / "stato" / "azioni.db"

@@ -16,6 +16,10 @@ Switch to **All** to include successful actions. Use **Older** and **Newer** to 
 
 Search matches literal text in recorded targets and all associated URLs, including secondary URLs. It ignores case for ASCII letters. Removed arguments and masked values cannot be recovered. The plugin does not save searches to disk.
 
+Run the updated `python3 collector/ingest.py` once to build a local FTS5 trigram index when SQLite supports it. For searches covering the full history, the index narrows down targets and primary URLs. Secondary URLs are checked separately. Short terms (one or two characters), narrower date ranges and registries without the index still use literal matching.
+
+The index uses extra disk space and contains fragments of recorded text. Keep it private with the database. SQLite triggers maintain it on inserts, edits and deletes. Once indexed, use a SQLite build with FTS5 trigram support for all writers.
+
 ### Project and workspace
 
 Select a project to narrow the workspace list, or pick a workspace directly. Switching projects clears the workspace. Both filters return to the first page and keep the range, search, agent and outcome. Selections last until the panel unmounts.
