@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0, 16 December 2026
+
 - Redesign the panel with a collapsible timeline, an activity chart, direct caller labels, project and workspace details, and an Agents tab. Fonts are bundled locally. Existing databases and collector installations keep working.
 - The HTML panel starts with default filters and saves subsequent view preferences in Orca. Search terms and workspace paths stay out of those preferences.
 

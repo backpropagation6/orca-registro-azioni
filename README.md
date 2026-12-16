@@ -30,7 +30,7 @@ Run the updated `python3 collector/ingest.py` once to index the working director
 
 ## Inside Orca
 
-These screenshots show the HTML panel on `main` with synthetic data. Release 0.2.1 still uses the previous layout. The chart compares all actions with problems across the selected period, before pagination and outcome filtering.
+These screenshots show the HTML panel in 0.3.0 with synthetic data. The chart compares all actions with problems across the selected period, before pagination and outcome filtering.
 
 | All actions | Problems only |
 | --- | --- |
@@ -64,7 +64,9 @@ Each action includes its UTC timestamp, session, agent, project, workspace, tool
 
 You'll need Orca 1.4.248+ and Python 3.9+. The collector uses only the Python standard library. You can try it with existing Claude Code or Codex sessions before installing any hooks.
 
-**Upgrading from 0.1.0 or 0.2.0?** Install the panel using the command below. Orca treats `registro-azioni` as a new plugin. Reapply any custom database path and hidden path prefixes. Disable the old panel if both appear. Your registry stays in place. If you still use the 0.1.0 collector, update it to [v0.2.1](https://github.com/backpropagation6/orca-registro-azioni/releases/tag/v0.2.1) and run `python3 collector/ingest.py` from its root.
+**Upgrading from 0.2.1?** Run `orca plugin update backpropagation6.registro-azioni` and review the approval prompt. Your collector and database stay in place. The panel starts with default filters.
+
+**Upgrading from 0.1.0 or 0.2.0?** Install the panel using the command below. Orca treats `registro-azioni` as a new plugin. Reapply any custom database path and hidden path prefixes. Disable the old panel if both appear. Your registry stays in place. If you still use the 0.1.0 collector, update it to [v0.3.0](https://github.com/backpropagation6/orca-registro-azioni/releases/tag/v0.3.0) and run `python3 collector/ingest.py` from its root.
 
 ### 1. Install the panel
 
@@ -79,7 +81,7 @@ Check the permissions before running the approval command Orca prints. Expect a 
 This creates a local history across projects. Commands are shortened by default, but paths and URLs may still contain sensitive information. [Review what gets stored](#privacy) before importing.
 
 ```sh
-git clone --branch v0.2.1 https://github.com/backpropagation6/orca-registro-azioni.git
+git clone --branch v0.3.0 https://github.com/backpropagation6/orca-registro-azioni.git
 cd orca-registro-azioni
 python3 collector/ingest.py
 ```
@@ -217,7 +219,7 @@ In Orca, open Settings → Plugins → Action registry.
 
 - Collector: `python3 -m unittest discover -s collector/tests -v`. Every test runs in a temporary home and never touches your settings or registry; the LaunchAgent is only ever dry-run, and a stub stands in for `launchctl`. Timing checks keep the best of several runs and are skipped, with the reason, when the machine is busy. Run as root, the checks on an unreadable file are skipped, because mode 0 does not stop root.
 - Run `orca plugin check .` for manifest validation and `orca plugin test .` for the worker and legacy component tests.
-- For the HTML panel, use Node 26 and Chrome. Run `npm install --prefix .orca/devtools --no-save playwright-core@1.63.0`, then `node tests/frame.mjs`. The test uses synthetic SQLite data and simulates the Orca save dialog.
+- For the HTML panel, use Node 26 and Chrome. Run `npm install --prefix ~/.cache/orca-registro-azioni-devtools --no-save playwright-core@1.63.0`, then `node tests/frame.mjs`. The test uses synthetic SQLite data and simulates the Orca save dialog.
 - [docs/acceptance.md](docs/acceptance.md) records a from-scratch run of the whole chain in a temporary home; [docs/security-review.md](docs/security-review.md) lists the review findings fixed before 0.1.0, each with its regression test.
 
 ## License

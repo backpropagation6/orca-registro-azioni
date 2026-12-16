@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "registro-azioni",
   "name": "Action registry",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Read-only timeline of the actions your coding agents took, from the last 24 hours to all time, plus URL lookup.",
   "license": "MIT",
   "repository": "https://github.com/backpropagation6/orca-registro-azioni",

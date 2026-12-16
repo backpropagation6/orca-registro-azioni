@@ -1,12 +1,13 @@
-// Run from the repository root with Node 26 and playwright-core in .orca/devtools.
+// Run from the repository root with Node 26 and playwright-core in ~/.cache/orca-registro-azioni-devtools.
 // All requests are intercepted in memory. Only the fixture SQLite file is opened.
 import assert from 'node:assert/strict'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { createRequire, stripTypeScriptTypes } from 'node:module'
+import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { creaDbFinto, rimuoviDbFinto } from '../src/fixture.ts'
-const { chromium } = createRequire(pathToFileURL('.orca/devtools/package.json'))('playwright-core')
+const { chromium } = createRequire(pathToFileURL(homedir() + '/.cache/orca-registro-azioni-devtools/package.json'))('playwright-core')
 const ts = (file) => stripTypeScriptTypes(readFileSync(file, 'utf8'))
 const worker = ts('src/worker.ts').replace(
   /from '\.\/([a-z]+)'/g,

@@ -30,7 +30,7 @@ Esegui una volta `python3 collector/ingest.py` aggiornato per indicizzare cartel
 
 ## Il pannello in Orca
 
-Le schermate mostrano il pannello HTML di `main` con dati simulati. La release 0.2.1 usa ancora il layout precedente. Il grafico confronta azioni totali e problemi nel periodo scelto, prima della paginazione e del filtro per esito.
+Le schermate mostrano il pannello HTML della versione 0.3.0 con dati simulati. Il grafico confronta azioni totali e problemi nel periodo scelto, prima della paginazione e del filtro per esito.
 
 | Tutte le azioni | Solo i problemi |
 | --- | --- |
@@ -64,7 +64,9 @@ Per ogni azione trovi data e ora UTC, sessione, agente, progetto, workspace, str
 
 Servono Orca 1.4.248 o successivo e Python 3.9 o successivo. Il raccoglitore usa solo la libreria standard di Python. Puoi provarlo sulle sessioni esistenti di Claude Code o Codex prima di installare gli hook.
 
-**Aggiorni dalla 0.1.0 o dalla 0.2.0?** Installa il pannello con il comando qui sotto. Orca riconosce `registro-azioni` come un nuovo plugin. Reimposta eventuali percorsi personalizzati del database e prefissi da nascondere. Se compaiono due pannelli, disattiva quello precedente. Il registro esistente resta al suo posto. Se usi ancora il collector 0.1.0, aggiornalo alla [v0.2.1](https://github.com/backpropagation6/orca-registro-azioni/releases/tag/v0.2.1) ed esegui `python3 collector/ingest.py` dalla cartella principale.
+**Aggiorni dalla 0.2.1?** Esegui `orca plugin update backpropagation6.registro-azioni` e controlla la richiesta di conferma. Il collector e il database restano invariati. Il pannello parte con i filtri predefiniti.
+
+**Aggiorni dalla 0.1.0 o dalla 0.2.0?** Installa il pannello con il comando qui sotto. Orca riconosce `registro-azioni` come un nuovo plugin. Reimposta eventuali percorsi personalizzati del database e prefissi da nascondere. Se compaiono due pannelli, disattiva quello precedente. Il registro esistente resta al suo posto. Se usi ancora il collector 0.1.0, aggiornalo alla [v0.3.0](https://github.com/backpropagation6/orca-registro-azioni/releases/tag/v0.3.0) ed esegui `python3 collector/ingest.py` dalla cartella principale.
 
 ### 1. Installa il pannello
 
@@ -79,7 +81,7 @@ Prima di eseguire il comando di approvazione che Orca ti propone, verifica che c
 Il comando crea una cronologia locale che comprende più progetti. Per impostazione predefinita i comandi vengono abbreviati, ma percorsi e URL possono contenere dati sensibili. [Controlla cosa viene salvato](#privacy) prima di importarli.
 
 ```sh
-git clone --branch v0.2.1 https://github.com/backpropagation6/orca-registro-azioni.git
+git clone --branch v0.3.0 https://github.com/backpropagation6/orca-registro-azioni.git
 cd orca-registro-azioni
 python3 collector/ingest.py
 ```
@@ -217,7 +219,7 @@ In Orca apri Impostazioni → Plugin → Action registry.
 
 - Raccoglitore: `python3 -m unittest discover -s collector/tests -v`. Ogni test gira in una home temporanea e non tocca le tue impostazioni né il tuo registro; il LaunchAgent è sempre solo a secco e un finto `launchctl` ne fa le veci. I controlli di tempo tengono il migliore di più prove e vengono saltati, con il motivo, quando la macchina è occupata. Eseguiti come root, i controlli sul file illeggibile vengono saltati, perché i permessi 0 non fermano root.
 - Esegui `orca plugin check .` per validare il manifest e `orca plugin test .` per il worker e i test dei componenti precedenti.
-- Per il pannello HTML servono Node 26 e Chrome. Esegui `npm install --prefix .orca/devtools --no-save playwright-core@1.63.0`, poi `node tests/frame.mjs`. Il test usa SQLite con dati simulati e simula il salvataggio di Orca.
+- Per il pannello HTML servono Node 26 e Chrome. Esegui `npm install --prefix ~/.cache/orca-registro-azioni-devtools --no-save playwright-core@1.63.0`, poi `node tests/frame.mjs`. Il test usa SQLite con dati simulati e simula il salvataggio di Orca.
 - [docs/acceptance.md](docs/acceptance.md) registra una prova da zero dell'intera catena in una home temporanea; [docs/security-review.md](docs/security-review.md) elenca i problemi trovati nelle review e corretti prima della 0.1.0, ciascuno con il suo test di regressione.
 
 ## Licenza
