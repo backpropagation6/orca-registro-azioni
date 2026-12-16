@@ -2,18 +2,24 @@
 
 ## Unreleased
 
-- Accelerate literal timeline searches across full history with an optional SQLite FTS5 trigram index. Re-run the collector to build it.
-- Speed up project and workspace filters with a composite SQLite index. Run the updated collector once to index existing actions.
-- Compare action totals and outcomes by agent across all matching pages, then open an agent’s full timeline.
-- Export all filtered timeline pages to local CSV or JSON files through Orca’s save dialog.
+## 0.2.0, 16 December 2026
 
-- Filter the timeline by a saved custom local date and time range, including the final minute.
-- Trace verified Claude Code and Codex delegations from a child action to its callers and back. Run the updated collector to index available history.
-- Filter actions by project and workspace using recorded Orca metadata and working directories. Older registries remain readable without migration.
-- Search stored commands, file paths and URLs within the timeline. Counts and pages reflect matches. Clearing the search keeps other filters.
+### Explore the action history
 
-- Choose a rolling 24-hour, 7-day or 30-day timeline, or browse all recorded history. Orca remembers the range. URL search remains independent.
-- Browse older and newer matches in pages of 200. Previous years appear in dates. The worker now calculates timeline counts in one grouped query.
+- Browse the last 24 hours, 7 days, 30 days, all recorded history or a custom local time range. Orca remembers the range. Move through results in pages of 200.
+- Search commands, file paths and primary or secondary URLs. Filter by project, workspace, agent and outcome.
+- Follow verified Claude Code and Codex delegations from a child action to its callers and back. Links depend on evidence in the recorded sessions.
+- Compare totals and outcomes by agent across all matching pages. Open an agent’s timeline from the comparison.
+- Export all filtered pages to CSV or JSON through Orca’s save dialog. Review commands, paths and URLs before sharing.
+
+### Performance and compatibility
+
+- Speed up project and workspace filters with a composite SQLite index and full-history text searches with FTS5 trigrams where available.
+- Existing registries remain readable without migration. The panel requests no additional permissions.
+
+### Upgrade from 0.1.0
+
+Update the panel in Orca. Update your separate collector checkout to the same release and run `python3 collector/ingest.py` once from its root to index available delegation history and create the search indexes. If SQLite creates the FTS5 index, all programs writing to that registry need SQLite with FTS5 trigram support. The indexes take additional local disk space.
 
 ## 0.1.0, 11 December 2026
 

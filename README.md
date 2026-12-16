@@ -62,6 +62,8 @@ Each action includes its UTC timestamp, session, agent, project, workspace, tool
 
 You'll need Orca 1.4.248+ and Python 3.9+. The collector uses only the Python standard library. You can try it with existing Claude Code or Codex sessions before installing any hooks.
 
+**Upgrading from 0.1.0?** Update the panel in Orca, then update your separate collector checkout to [v0.2.0](https://github.com/backpropagation6/orca-registro-azioni/releases/tag/v0.2.0) and run `python3 collector/ingest.py` from its root. This builds the indexes and links delegations from available sessions. Your existing registry stays in place.
+
 ### 1. Install the panel
 
 ```sh
@@ -75,7 +77,7 @@ Check the permissions before running the approval command Orca prints. Expect a 
 This creates a local history across projects. Commands are shortened by default, but paths and URLs may still contain sensitive information. [Review what gets stored](#privacy) before importing.
 
 ```sh
-git clone https://github.com/backpropagation6/orca-registro-azioni.git
+git clone --branch v0.2.0 https://github.com/backpropagation6/orca-registro-azioni.git
 cd orca-registro-azioni
 python3 collector/ingest.py
 ```

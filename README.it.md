@@ -62,6 +62,8 @@ Per ogni azione trovi data e ora UTC, sessione, agente, progetto, workspace, str
 
 Servono Orca 1.4.248 o successivo e Python 3.9 o successivo. Il raccoglitore usa solo la libreria standard di Python. Puoi provarlo sulle sessioni esistenti di Claude Code o Codex prima di installare gli hook.
 
+**Aggiorni dalla 0.1.0?** Aggiorna il pannello in Orca, poi porta anche la copia locale del collector alla [v0.2.0](https://github.com/backpropagation6/orca-registro-azioni/releases/tag/v0.2.0) ed esegui `python3 collector/ingest.py` dalla cartella principale. Il collector crea gli indici e ricostruisce le deleghe dalle sessioni disponibili. Il registro esistente resta al suo posto.
+
 ### 1. Installa il pannello
 
 ```sh
@@ -75,7 +77,7 @@ Prima di eseguire il comando di approvazione che Orca ti propone, verifica che c
 Il comando crea una cronologia locale che comprende più progetti. Per impostazione predefinita i comandi vengono abbreviati, ma percorsi e URL possono contenere dati sensibili. [Controlla cosa viene salvato](#privacy) prima di importarli.
 
 ```sh
-git clone https://github.com/backpropagation6/orca-registro-azioni.git
+git clone --branch v0.2.0 https://github.com/backpropagation6/orca-registro-azioni.git
 cd orca-registro-azioni
 python3 collector/ingest.py
 ```
