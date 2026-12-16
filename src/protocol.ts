@@ -1,4 +1,5 @@
 // Contratto pannello <-> worker, dichiarato una volta: src/panel.tsx e src/worker.ts lo leggono.
+export const MAX_RICERCA = 500
 export const periodi = ['24h', '7d', '30d', 'all'] as const
 export type Periodo = typeof periodi[number]
 export function periodoValido(v: unknown): v is Periodo {
@@ -9,6 +10,7 @@ export interface FiltriTimeline {
   agente?: string
   esito?: string
   soloProblemi?: boolean
+  ricerca?: string
   periodo?: Periodo
   pagina?: number
   lingua?: LinguaUi
@@ -89,7 +91,7 @@ export interface RispostaTimeline {
   righe: Riga[]
   /** Quante azioni passano i filtri nella finestra (può superare righe.length). */
   totale: number
-  /** Quante azioni ci sono nella finestra, senza filtri. */
+  /** Quante azioni ci sono nella finestra dopo la ricerca, prima dei filtri agente ed esito. */
   totaleFinestra: number
   limite: number
   agenti: string[]

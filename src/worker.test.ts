@@ -399,3 +399,41 @@ test('timeline: pages beyond 200, filters, validation and page clamping', async 
     })
   } finally { await rimuoviDbFinto(file) }
 })
+
+test('search: literal targets, secondary URLs, period and filters before paging', async () => {
+  const file = await creaDbFinto({ extraOk: 205 })
+  try {
+    const sqlite = 'node:sqlite'
+    const { DatabaseSync } = await import(sqlite)
+    const db = new DatabaseSync(file)
+    try {
+      db.exec(`INSERT INTO azioni_url(chiave,url) VALUES ('k3','https://docs.example.org/a_b%25'),
+        ('k3','https://docs.example.org/a2b%25'), ('k2','https://docs.example.org/read');
+        UPDATE azioni SET bersaglio = 'src/Example.ts' WHERE id = 1`)
+    } finally { db.close() }
+    await conWorker(file, async (w) => {
+      const search = async (ricerca: string, extra = {}): Promise<any> =>
+        w.request('registro.timeline', { ricerca, ...extra })
+      assert.equal((await search(' GIT push ')).righe[0].id, 4)
+      assert.equal((await search('example.ts')).totale, 0)
+      assert.equal((await search('example.ts', { periodo: '7d' })).totale, 1)
+      assert.equal((await search('a_b%25')).totale, 1)
+      assert.equal((await search('a_c%25')).totale, 0)
+      assert.equal((await search('%')).totale, 1)
+      assert.equal((await search("it's")).totale, 0)
+      assert.equal((await search('  ')).totale, 208)
+      const r = await search('docs.example.org', { agente: AGENTE_SENTINELLA, soloProblemi: true })
+      assert.deepEqual(r.conteggi, { ok: 1, errore: 1 })
+      assert.equal(r.totaleFinestra, 2)
+      assert.equal(r.totale, 1)
+      assert.deepEqual(r.righe.map((x: any) => x.id), [3])
+      const page = await search('file', { pagina: 1 })
+      assert.equal(page.totale, 205)
+      assert.equal(page.righe.length, 5)
+      for (const ricerca of [true, null, 'x'.repeat(501), 'a\0b']) {
+        const bad: any = await w.request('registro.timeline', { ricerca } as any)
+        assert.equal(bad.ok, false)
+      }
+    })
+  } finally { await rimuoviDbFinto(file) }
+})

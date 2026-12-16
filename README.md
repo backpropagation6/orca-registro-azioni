@@ -10,6 +10,10 @@ The timeline opens on **Problems** from the last 24 hours. Choose **Last 24 hour
 
 Switch to **All** to include successful actions. Use **Older** and **Newer** to browse filtered results in pages of 200. The range only applies to the timeline. URL search is independent and the panel reads the registry without changing it.
 
+**Search the timeline** for part of a command, path or URL, such as `git push`, `app.ts` or `example.org`. Press Enter or **Search**. Time range, agent and outcome filters stay active. Choose **All** to include successes. **Clear search** removes just the search term.
+
+Search matches literal text in recorded targets and all associated URLs, including secondary URLs. It ignores case for ASCII letters. Removed arguments and masked values cannot be recovered. The plugin does not save searches to disk.
+
 ## Inside Orca
 
 Orca panel screenshots with sample data. The Problems filter isolates the denied push, the failed test and the interrupted command.

@@ -398,3 +398,26 @@ test('history paging resets on range change and keeps the selected outcome', asy
   assert.deepEqual(chiamate.timeline.at(-1), { periodo: '30d', soloProblemi: true })
   await view.unmount()
 })
+
+test('timeline search: submit, page reset, refresh, draft and clear', async () => {
+  const chiamate = { timeline: [] as object[], apertura: [] as object[] }
+  const view = await mount(panel, {
+    host: finto(chiamate, false, false, true), locale: 'it-IT',
+    persisted: { plugin: { periodo: 'all', agente: 'claude:desktop' } }
+  })
+  const campo = { label: 'Comando, file o URL' }
+  const filtri = { periodo: 'all', agente: 'claude:desktop', soloProblemi: true }
+  await view.press({ text: 'Più vecchie' })
+  await view.type(campo, 'git push', { submit: true })
+  assert.deepEqual(chiamate.timeline.at(-1), { ...filtri, ricerca: 'git push' })
+  await view.type(campo, 'file', { replace: true })
+  await view.press({ label: 'Aggiorna' })
+  assert.deepEqual(chiamate.timeline.at(-1), { ...filtri, ricerca: 'git push' })
+  await view.press({ text: 'Cerca' })
+  assert.deepEqual(chiamate.timeline.at(-1), { ...filtri, ricerca: 'file' })
+  await view.press({ text: 'Cancella ricerca' })
+  assert.deepEqual(chiamate.timeline.at(-1), filtri)
+  assert.deepEqual(chiamate.apertura, [])
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})

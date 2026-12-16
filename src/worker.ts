@@ -5,7 +5,7 @@
 // non c'è rete, non si scrive nulla. Le query sono la copia, in TypeScript, di quelle di
 // collector/ingest.py (lo schema del database): se lì cambia lo schema, va aggiornato anche qui.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { periodoValido, type FiltriTimeline } from './protocol'
+import { MAX_RICERCA, periodoValido, type FiltriTimeline } from './protocol'
 import type { Azione, Errore, PrefissiPercorso, Riga, RigaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, linguaValida, testi } from './testi'
 
@@ -145,6 +145,15 @@ export function timeline(
   const w = [da === null ? '1' : 'ts >= ?']
   const p: unknown[] = da === null ? [] : [da]
 
+  const ricerca = filtri.ricerca?.trim()
+  if (ricerca) {
+    // INSTR treats %, _ and backslashes literally. EXISTS avoids duplicate actions.
+    w.push(`(instr(lower(bersaglio), lower(?)) > 0 OR instr(lower(url), lower(?)) > 0
+      OR EXISTS (SELECT 1 FROM azioni_url u WHERE u.chiave = azioni.chiave
+                 AND instr(lower(u.url), lower(?)) > 0))`)
+    p.push(ricerca, ricerca, ricerca)
+  }
+
   // One aggregation for the global totals, filter options and per-agent outcome counts.
   const agenti = new Set<string>()
   const esiti = new Set<string>()
@@ -152,7 +161,7 @@ export function timeline(
   let totaleFinestra = 0
   let totale = 0
   const gruppi = db.prepare(
-    `SELECT agente, esito, COUNT(*) AS n FROM azioni WHERE ${w[0]} GROUP BY agente, esito`
+    `SELECT agente, esito, COUNT(*) AS n FROM azioni WHERE ${w.join(' AND ')} GROUP BY agente, esito`
   ).all(...p)
   for (const r of gruppi) {
     const agente = testo(r.agente)
@@ -423,9 +432,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     const agente = filtro(input?.agente)
     const esito = filtro(input?.esito)
     const soloProblemi = input?.soloProblemi
+    const ricerca = input?.ricerca
     const periodo = input?.periodo
     const pagina = input?.pagina
     if (agente === null || esito === null ||
+        (ricerca !== undefined && (typeof ricerca !== 'string' || ricerca.length > MAX_RICERCA || ricerca.includes('\0'))) ||
         (periodo !== undefined && !periodoValido(periodo)) ||
         (pagina !== undefined && (!Number.isSafeInteger(pagina) || pagina < 0)) ||
         (soloProblemi !== undefined && typeof soloProblemi !== 'boolean')) {
@@ -435,7 +446,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       // Read counts and rows from the same snapshot if an import finishes mid-query.
       db.exec('BEGIN')
       try {
-        return { ...timeline(db, { agente, esito, periodo, pagina, soloProblemi: soloProblemi === true }), prefissi }
+        return { ...timeline(db, { agente, esito, ricerca, periodo, pagina, soloProblemi: soloProblemi === true }), prefissi }
       } finally {
         db.exec('ROLLBACK')
       }

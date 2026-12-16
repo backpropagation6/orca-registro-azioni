@@ -31,7 +31,7 @@ import {
   env,
   type PanelContext
 } from 'orca'
-import { periodi, periodoValido, type FiltriTimeline } from './protocol'
+import { MAX_RICERCA, periodi, periodoValido, type FiltriTimeline } from './protocol'
 import type { Azione, Errore, PrefissiPercorso, RigaApertura, RispostaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, testi } from './testi'
 
@@ -54,6 +54,10 @@ function periodoScelto() {
 const fAgente = atom('agente', TUTTI, { persist: 'plugin' })
 const fVista = atom('vista', PROBLEMI, { persist: 'plugin' })
 const scheda = atom('scheda', 'timeline', { persist: 'plugin' })
+// Search terms may contain private paths. Do not persist them in plugin storage.
+const bozza = atom('')
+const ricerca = atom('')
+const versioneCampo = atom(0)
 const urlCercato = atom('')
 const aperture = atom<StatoApertura>(null)
 const inRicerca = atom(false)
@@ -110,6 +114,7 @@ export async function carica(pagina?: number): Promise<void> {
   try {
     // Niente chiavi `undefined`: l'input di una richiesta è JSON.
     const input: FiltriTimeline = { lingua: linguaCorrente }
+    if (read(ricerca)) input.ricerca = read(ricerca)
     const periodo = periodoScelto()
     if (periodo !== '24h') input.periodo = periodo
     if (indice > 0) input.pagina = indice
@@ -179,6 +184,14 @@ export function setup(ctx: PanelContext): () => void {
     if (read(ctx.visible)) void carica()
   }, OGNI_MS)
   return () => clearInterval(id)
+}
+
+function cercaTimeline(v: string) {
+  set(bozza, v)
+  set(ricerca, v.trim())
+  if (!v) set(versioneCampo, read(versioneCampo) + 1)
+  set(chiusi, [])
+  void carica(0)
 }
 
 function scegliVista(v: string): void {
@@ -395,6 +408,7 @@ function Vuoto(props: { t: RispostaTimeline }) {
   const agente = read(fAgente)
   const tutte = Object.values(props.t.conteggi).reduce((a, b) => a + b, 0)
   if (props.t.totaleFinestra === 0) {
+    if (read(ricerca)) return <EmptyState icon="search" title={T().nessunaCorrispondenza} />
     return <EmptyState icon="activity" title={T().vuotoTitolo} description={T().vuotoDescrizione} />
   }
   if (vista === PROBLEMI && tutte > 0) {
@@ -464,6 +478,28 @@ function BloccoTimeline() {
           void carica(0)
         }}
       />
+      <Row gap="xs">
+        <Input
+          key={`query-${read(versioneCampo)}`}
+          type="search"
+          label={T().cercaTimeline}
+          labelHidden
+          placeholder={T().cercaTimeline}
+          defaultValue={read(bozza)}
+          maxLength={MAX_RICERCA}
+          onChange={(v) => set(bozza, v)}
+          onSubmit={cercaTimeline}
+        />
+        <Button size="sm" variant="outline" icon="search" onPress={() => cercaTimeline(read(bozza))}>
+          {T().chiCerca}
+        </Button>
+      </Row>
+      {read(ricerca) !== '' && (
+        <Row gap="xs" wrap>
+          <Text muted size="xs">{read(ricerca)}</Text>
+          <Button size="sm" variant="ghost" onPress={() => cercaTimeline('')}>{T().cancellaRicerca}</Button>
+        </Row>
+      )}
       {Riepilogo({ t })}
       {Viste({ t })}
       <Select

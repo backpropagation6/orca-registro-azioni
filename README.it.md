@@ -10,6 +10,10 @@ Alla prima apertura la timeline mostra i **Problemi** delle ultime 24 ore. Scegl
 
 Passa a **Tutte** per includere le azioni riuscite. Con **Più vecchie** e **Più recenti** sfogli i risultati filtrati in pagine da 200 azioni. Il periodo riguarda solo la timeline. La ricerca per URL resta indipendente e il pannello legge il registro senza modificare i dati.
 
+**Cerca nella timeline** con un frammento di comando, percorso o URL, ad esempio `git push`, `app.ts` o `example.org`. Premi Invio o **Cerca**. Il periodo, l’agente e l’esito restano attivi. Scegli **Tutte** per includere i successi. **Cancella ricerca** rimuove solo il testo cercato.
+
+La ricerca confronta il testo letterale con i bersagli e tutti gli URL registrati, inclusi quelli secondari. Ignora le maiuscole per le lettere ASCII. Gli argomenti rimossi e i valori mascherati restano esclusi. Il plugin non salva le ricerche sul disco.
+
 ## Il pannello in Orca
 
 Catture del pannello di Orca con dati di esempio. Il filtro Problemi mostra il push negato, il test fallito e il comando interrotto.

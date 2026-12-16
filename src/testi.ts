@@ -29,6 +29,9 @@ export interface Messaggi {
   urlNonValido: string
   // panel: general
   titolo: string
+  cercaTimeline: string
+  cancellaRicerca: string
+  nessunaCorrispondenza: string
   periodo: string
   periodi: Record<import('./protocol').Periodo, string>
   precedenti: string
@@ -120,6 +123,9 @@ const it: Messaggi = {
   azioneNonTrovata: (id) => `Azione ${id} non trovata: forse è stata potata dal registro.`,
   urlNonValido: 'URL non valido (testo, al massimo 2000 caratteri).',
   titolo: 'Registro azioni',
+  cercaTimeline: 'Comando, file o URL',
+  cancellaRicerca: 'Cancella ricerca',
+  nessunaCorrispondenza: 'Nessun risultato in questo periodo',
   periodo: 'Periodo',
   periodi: { '24h': 'Ultime 24 ore', '7d': 'Ultimi 7 giorni', '30d': 'Ultimi 30 giorni', all: 'Tutto lo storico' },
   precedenti: 'Più recenti',
@@ -205,6 +211,9 @@ const en: Messaggi = {
   azioneNonTrovata: (id) => `Action ${id} not found: it may have been pruned from the registry.`,
   urlNonValido: 'Invalid URL (text, at most 2000 characters).',
   titolo: 'Action registry',
+  cercaTimeline: 'Command, file or URL',
+  cancellaRicerca: 'Clear search',
+  nessunaCorrispondenza: 'No matches in this time range',
   periodo: 'Time range',
   periodi: { '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days', all: 'All time' },
   precedenti: 'Newer',
