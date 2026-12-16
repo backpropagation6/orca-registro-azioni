@@ -6,7 +6,9 @@
 
 **Chi ha provato a fare push? E com’è andata?** Apri l’azione in Orca e trovi lo strumento, il bersaglio, la sessione e l’esito. Nell’esempio qui sopra Codex ha provato a eseguire `git push` e la richiesta è stata negata.
 
-Il pannello è in sola lettura e si apre sui **Problemi** delle ultime 24 ore. Passa a **Tutte** per vedere cosa è successo prima di un errore, oppure cerca un URL per risalire alle azioni in cui compare.
+Alla prima apertura la timeline mostra i **Problemi** delle ultime 24 ore. Scegli **Ultime 24 ore**, **Ultimi 7 giorni**, **Ultimi 30 giorni** o **Tutto lo storico**. Orca ricorda il periodo. Gli intervalli si calcolano a ritroso dal momento dell’aggiornamento.
+
+Passa a **Tutte** per includere le azioni riuscite. Con **Più vecchie** e **Più recenti** sfogli i risultati filtrati in pagine da 200 azioni. Il periodo riguarda solo la timeline. La ricerca per URL resta indipendente e il pannello legge il registro senza modificare i dati.
 
 ## Il pannello in Orca
 

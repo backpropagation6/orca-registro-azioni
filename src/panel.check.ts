@@ -16,5 +16,6 @@ export default defineCheck({
   ...(prodotto ? { 'db from the collector': { settings: { dbPath: prodotto }, persisted: { plugin: { vista: '__tutte__' } } } } : {}),
   'db finto': { settings: { dbPath: finto } },
   'db finto, oltre 200 righe': { settings: { dbPath: molte } },
+  'history with pages': { settings: { dbPath: molte }, persisted: { plugin: { periodo: 'all', vista: '__tutte__' } } },
   'db assente': { settings: { dbPath: '/path/that/does/not/exist/azioni.db' } }
 })

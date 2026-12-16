@@ -29,7 +29,10 @@ export interface Messaggi {
   urlNonValido: string
   // panel: general
   titolo: string
-  sottotitolo: string
+  periodo: string
+  periodi: Record<import('./protocol').Periodo, string>
+  precedenti: string
+  successive: string
   aggiorna: string
   schedeViste: string
   schedaTimeline: string
@@ -49,7 +52,7 @@ export interface Messaggi {
   tuttiAgenti: string
   agente: string
   aggiornatoAlle: (ora: string) => string
-  mostrateLe: (mostrate: number, totale: string) => string
+  mostrateLe: (prima: string, ultima: string, totale: string) => string
   apriSezione: (titolo: string) => string
   chiudiSezione: (titolo: string) => string
   azioniSezione: (titolo: string) => string
@@ -117,7 +120,10 @@ const it: Messaggi = {
   azioneNonTrovata: (id) => `Azione ${id} non trovata: forse è stata potata dal registro.`,
   urlNonValido: 'URL non valido (testo, al massimo 2000 caratteri).',
   titolo: 'Registro azioni',
-  sottotitolo: 'Agenti, ultime 24 ore',
+  periodo: 'Periodo',
+  periodi: { '24h': 'Ultime 24 ore', '7d': 'Ultimi 7 giorni', '30d': 'Ultimi 30 giorni', all: 'Tutto lo storico' },
+  precedenti: 'Più recenti',
+  successive: 'Più vecchie',
   aggiorna: 'Aggiorna',
   schedeViste: 'Viste del registro',
   schedaTimeline: 'Timeline',
@@ -135,17 +141,17 @@ const it: Messaggi = {
   tuttiAgenti: 'Tutti gli agenti',
   agente: 'Agente',
   aggiornatoAlle: (ora) => `✓ Aggiornato alle ${ora}`,
-  mostrateLe: (m, t) => ` · mostrate le ${m} più recenti su ${t}`,
+  mostrateLe: (p, u, t) => ` · ${p}–${u} di ${t}`,
   apriSezione: (t) => `Apri le ${t}`,
   chiudiSezione: (t) => `Chiudi le ${t}`,
   azioniSezione: (t) => `Azioni delle ${t}, dalla più recente`,
-  vuotoTitolo: 'Nessuna azione nelle ultime 24 ore',
+  vuotoTitolo: 'Nessuna azione nel periodo selezionato',
   vuotoDescrizione: 'Il registro è vuoto in questa finestra.',
-  nessunProblemaTitolo: 'Nessun problema nelle ultime 24 ore',
+  nessunProblemaTitolo: 'Nessun problema nel periodo selezionato',
   nessunProblemaDescrizione: (n, a) => `${n} azioni${a ? ' di questo agente' : ''}, tutte ok.`,
   mostraTutte: 'Mostra tutte',
   nessunaConFiltriTitolo: 'Nessuna azione con questi filtri',
-  nessunaConFiltriDescrizione: 'Ultime 24 ore.',
+  nessunaConFiltriDescrizione: 'Prova a cambiare periodo.',
   togliFiltri: 'Togli i filtri',
   registroNonLeggibile: 'Registro non leggibile',
   ricercaNonRiuscita: 'Ricerca non riuscita',
@@ -199,7 +205,10 @@ const en: Messaggi = {
   azioneNonTrovata: (id) => `Action ${id} not found: it may have been pruned from the registry.`,
   urlNonValido: 'Invalid URL (text, at most 2000 characters).',
   titolo: 'Action registry',
-  sottotitolo: 'Agents, last 24 hours',
+  periodo: 'Time range',
+  periodi: { '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days', all: 'All time' },
+  precedenti: 'Newer',
+  successive: 'Older',
   aggiorna: 'Refresh',
   schedeViste: 'Registry views',
   schedaTimeline: 'Timeline',
@@ -217,17 +226,17 @@ const en: Messaggi = {
   tuttiAgenti: 'All agents',
   agente: 'Agent',
   aggiornatoAlle: (ora) => `✓ Updated at ${ora}`,
-  mostrateLe: (m, t) => ` · showing the ${m} most recent of ${t}`,
+  mostrateLe: (p, u, t) => ` · ${p}–${u} of ${t}`,
   apriSezione: (t) => `Open ${t}`,
   chiudiSezione: (t) => `Close ${t}`,
   azioniSezione: (t) => `Actions at ${t}, most recent first`,
-  vuotoTitolo: 'No actions in the last 24 hours',
+  vuotoTitolo: 'No actions in this range',
   vuotoDescrizione: 'The registry is empty in this window.',
-  nessunProblemaTitolo: 'No problems in the last 24 hours',
+  nessunProblemaTitolo: 'No problems in this range',
   nessunProblemaDescrizione: (n, a) => `${n} actions${a ? ' by this agent' : ''}, all ok.`,
   mostraTutte: 'Show all',
   nessunaConFiltriTitolo: 'No actions match these filters',
-  nessunaConFiltriDescrizione: 'Last 24 hours.',
+  nessunaConFiltriDescrizione: 'Try a different time range.',
   togliFiltri: 'Clear filters',
   registroNonLeggibile: 'Registry not readable',
   ricercaNonRiuscita: 'Search failed',

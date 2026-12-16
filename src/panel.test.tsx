@@ -18,7 +18,7 @@ const riga = (id: number, agente: string, esito: string, url = '') => ({
 const chiavi = (view: any, prefisso: string) =>
   view.findAll({ type: 'ListItem' }).map((e: any) => e.key).filter((k: any) => String(k).startsWith(prefisso))
 
-function finto(chiamate: { timeline: object[]; apertura: object[]; lingue?: unknown[] }, troncato = false, parziale = false) {
+function finto(chiamate: { timeline: object[]; apertura: object[]; lingue?: unknown[] }, troncato = false, parziale = false, paginato = false) {
   const tutte = [riga(3, 'claude:desktop', 'negato'), riga(2, 'codex:tui', 'ok', 'https://x.it/a'), riga(1, 'claude:desktop', 'ok')]
   return mockHost({
     requests: {
@@ -35,7 +35,8 @@ function finto(chiamate: { timeline: object[]; apertura: object[]; lingue?: unkn
         return {
           ok: true,
           righe,
-          totale: righe.length,
+          totale: paginato ? 201 : righe.length,
+          pagina: (input as { pagina?: number }).pagina ?? 0,
           totaleFinestra: tutte.length,
           limite: 200,
           agenti: ['claude:desktop', 'codex:tui'],
@@ -165,7 +166,7 @@ test('timeline: nessun problema, il pannello lo dice e offre tutte', async () =>
   const view = await mount(panel, { host: finto(chiamate), locale: 'it-IT' })
   await view.select({ label: 'Agente' }, 'codex:tui')
   assert.deepEqual(chiamate.timeline.at(-1), { agente: 'codex:tui', soloProblemi: true })
-  assert.match(JSON.stringify(view.tree()), /Nessun problema nelle ultime 24 ore/)
+  assert.match(JSON.stringify(view.tree()), /Nessun problema nel periodo selezionato/)
   await view.press({ text: 'Mostra tutte' })
   assert.deepEqual(chiamate.timeline.at(-1), { agente: 'codex:tui' })
   assert.deepEqual(chiavi(view, 't'), ['t2'])
@@ -305,7 +306,7 @@ test('pannello in inglese con Orca in inglese: testi, lingua mandata al worker, 
   assert.deepEqual(chiamate.lingue, ['en'])
   const albero = JSON.stringify(view.tree())
   assert.match(albero, /Action registry/)
-  assert.match(albero, /Agents, last 24 hours/)
+  assert.match(albero, /Last 24 hours/)
   assert.match(albero, /Problems 1/)
   assert.match(albero, /1 problem/)
   assert.match(albero, /of 3 actions · 2 agents/)
@@ -366,5 +367,34 @@ test('i prefissi del worker accorciano i bersagli della timeline', async () => {
     persisted: { plugin: { vista: '__tutte__', agente: '__tutti__', scheda: 'timeline' } }
   })
   assert.equal(view.find({ testId: 't1' })?.label, 'Bash: sh scripts/run.sh ~/.cache')
+  await view.unmount()
+})
+
+test('periodo persistito, cambio finestra e filtri indipendenti', async () => {
+  const chiamate = { timeline: [] as object[], apertura: [] as object[] }
+  const view = await mount(panel, {
+    host: finto(chiamate), locale: 'it-IT',
+    persisted: { plugin: { periodo: '7d', vista: '__tutte__', agente: 'codex:tui' } }
+  })
+  assert.deepEqual(chiamate.timeline[0], { periodo: '7d', agente: 'codex:tui' })
+  for (const periodo of ['30d', 'all', '24h']) {
+    await view.select({ label: 'Periodo' }, periodo)
+    assert.deepEqual(chiamate.timeline.at(-1), periodo === '24h' ? { agente: 'codex:tui' } : { agente: 'codex:tui', periodo })
+  }
+  assert.equal(panel.ora('2024-12-07 08:00:00', '2026-12-09', 'it'), '2024-12-07 08:00')
+  await view.unmount()
+})
+
+test('history paging resets on range change and keeps the selected outcome', async () => {
+  const chiamate = { timeline: [] as object[], apertura: [] as object[] }
+  const view = await mount(panel, { host: finto(chiamate, false, false, true), locale: 'en-US' })
+  await view.select({ label: 'Time range' }, 'all')
+  await view.press({ text: 'Older' })
+  assert.deepEqual(chiamate.timeline.at(-1), { periodo: 'all', pagina: 1, soloProblemi: true })
+  await view.press({ text: 'Newer' })
+  assert.deepEqual(chiamate.timeline.at(-1), { periodo: 'all', soloProblemi: true })
+  await view.press({ text: 'Older' })
+  await view.select({ label: 'Time range' }, '30d')
+  assert.deepEqual(chiamate.timeline.at(-1), { periodo: '30d', soloProblemi: true })
   await view.unmount()
 })

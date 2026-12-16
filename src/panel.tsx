@@ -1,4 +1,4 @@
-// Pannello «Registro azioni»: timeline delle ultime 24 ore e ricerca «chi ha aperto».
+// Pannello «Registro azioni»: timeline per periodo e ricerca «chi ha aperto».
 // Sola lettura: tutto passa dal worker (src/worker.ts), che apre il database in sola lettura.
 // Nessun build step: Orca toglie i tipi e compila il JSX quando il pannello si carica.
 // Disegno: variante B «problemi in testa»: la timeline
@@ -31,6 +31,7 @@ import {
   env,
   type PanelContext
 } from 'orca'
+import { periodi, periodoValido, type FiltriTimeline } from './protocol'
 import type { Azione, Errore, PrefissiPercorso, RigaApertura, RispostaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, testi } from './testi'
 
@@ -45,6 +46,11 @@ type StatoApertura = (RispostaApertura & { url: string }) | Errore | null
 const timeline = atom<StatoTimeline>(null)
 const inCaricamento = atom(false)
 // Filtri e scheda restano fra un'apertura e l'altra del pannello (come nei template di Orca).
+const fPeriodo = atom('periodo', '24h', { persist: 'plugin' })
+function periodoScelto() {
+  const v = read(fPeriodo)
+  return periodoValido(v) ? v : '24h'
+}
 const fAgente = atom('agente', TUTTI, { persist: 'plugin' })
 const fVista = atom('vista', PROBLEMI, { persist: 'plugin' })
 const scheda = atom('scheda', 'timeline', { persist: 'plugin' })
@@ -92,7 +98,9 @@ function messaggioErrore(e: unknown): Errore {
   return { ok: false, errore: T().workerNonRisponde(m) }
 }
 
-export async function carica(): Promise<void> {
+export async function carica(pagina?: number): Promise<void> {
+  const attuale = read(timeline)
+  const indice = pagina ?? (attuale?.ok ? attuale.pagina ?? 0 : 0)
   const mio = ++giro
   leggiLingua()
   set(inCaricamento, true)
@@ -101,7 +109,10 @@ export async function carica(): Promise<void> {
   let risposta: StatoTimeline
   try {
     // Niente chiavi `undefined`: l'input di una richiesta è JSON.
-    const input: { agente?: string; esito?: string; soloProblemi?: boolean; lingua: Lingua } = { lingua: linguaCorrente }
+    const input: FiltriTimeline = { lingua: linguaCorrente }
+    const periodo = periodoScelto()
+    if (periodo !== '24h') input.periodo = periodo
+    if (indice > 0) input.pagina = indice
     if (agente !== TUTTI) input.agente = agente
     if (vista === PROBLEMI) input.soloProblemi = true
     else if (vista !== TUTTE) input.esito = vista
@@ -172,7 +183,7 @@ export function setup(ctx: PanelContext): () => void {
 
 function scegliVista(v: string): void {
   set(fVista, v)
-  void carica()
+  void carica(0)
 }
 
 // ---------- formattazione (esportata per i test) ----------
@@ -231,7 +242,9 @@ function giorno(data: string, oggi: string, l: Lingua): string | null {
   if (!oggi || !/^\d{4}-\d\d-\d\d$/.test(data)) return null
   if (data === oggi) return ''
   const ieri = new Date(Date.parse(oggi + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10)
-  return data === ieri ? testi(l).ieri : testi(l).giornoMese(data.slice(8, 10), data.slice(5, 7))
+  if (data === ieri) return testi(l).ieri
+  if (data.slice(0, 4) !== oggi.slice(0, 4)) return data + ' '
+  return testi(l).giornoMese(data.slice(8, 10), data.slice(5, 7))
 }
 
 /** `AAAA-MM-GG HH:MM:SS` -> `HH:MM:SS` se è oggi, `ieri HH:MM` o `GG/MM HH:MM` altrimenti. */
@@ -369,7 +382,8 @@ function Viste(props: { t: RispostaTimeline }) {
 
 function opzioniAgente(valori: string[], scelto: string) {
   // Il filtro attivo resta nell'elenco anche se nella finestra non c'è più nulla.
-  const elenco = scelto !== TUTTI && !valori.includes(scelto) ? [...valori, scelto] : valori
+  const elenco = valori.slice(0, 400)
+  if (scelto !== TUTTI && !elenco.includes(scelto)) elenco.unshift(scelto)
   return [
     { value: TUTTI, label: T().tuttiAgenti },
     ...elenco.slice(0, 400).map((v) => ({ value: v, label: agenteBreve(v) }))
@@ -432,10 +446,24 @@ function BloccoTimeline() {
   const t = read(timeline)
   if (t === null) return <Skeleton lines={4} label={T().caricamentoTimeline} />
   if (!t.ok) return ErroreRegistro({ titolo: T().registroNonLeggibile, errore: t.errore, riprova: () => void carica() })
+  const pagina = t.pagina ?? 0
+  const offset = pagina * t.limite
   const mostrate = t.righe.length
   const gruppi = gruppiPerOra(t)
   return (
     <Stack gap="sm">
+      <Select
+        label={T().periodo}
+        labelHidden
+        value={periodoScelto()}
+        options={periodi.map((value) => ({ value, label: T().periodi[value] }))}
+        onChange={(v) => {
+          if (!periodoValido(v)) return
+          set(fPeriodo, v)
+          set(chiusi, [])
+          void carica(0)
+        }}
+      />
       {Riepilogo({ t })}
       {Viste({ t })}
       <Select
@@ -445,13 +473,23 @@ function BloccoTimeline() {
         options={opzioniAgente(t.agenti, read(fAgente))}
         onChange={(v) => {
           set(fAgente, v)
-          void carica()
+          void carica(0)
         }}
       />
       <Text muted size="xs">
         {T().aggiornatoAlle(read(caricatoAlle))}
-        {t.totale > mostrate ? T().mostrateLe(mostrate, migliaia(t.totale)) : ''}
+        {t.totale > mostrate ? T().mostrateLe(migliaia(offset + 1), migliaia(offset + mostrate), migliaia(t.totale)) : ''}
       </Text>
+      {t.totale > mostrate && (
+        <Row justify="between">
+          <Button size="sm" variant="outline" disabled={pagina === 0 || read(inCaricamento)} onPress={() => void carica(pagina - 1)}>
+            {T().precedenti}
+          </Button>
+          <Button size="sm" variant="outline" disabled={offset + mostrate >= t.totale || read(inCaricamento)} onPress={() => void carica(pagina + 1)}>
+            {T().successive}
+          </Button>
+        </Row>
+      )}
       {read(inCaricamento) && <Skeleton lines={1} label={T().aggiornamentoInCorso} />}
       {mostrate === 0 ? (
         Vuoto({ t })
@@ -647,12 +685,7 @@ export default function Panel() {
   return (
     <Stack gap="sm">
       <Row justify="between" align="center">
-        <Stack gap="none">
-          <Heading>{T().titolo}</Heading>
-          <Text size="xs" muted>
-            {T().sottotitolo}
-          </Text>
-        </Stack>
+        <Heading>{T().titolo}</Heading>
         <IconButton icon="refresh" label={T().aggiorna} variant="ghost" size="sm" onPress={() => void carica()} />
       </Row>
       <Tabs label={T().schedeViste} value={read(scheda)} onChange={(v) => {

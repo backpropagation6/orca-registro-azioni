@@ -352,3 +352,50 @@ test('i prefissi per il pannello: home dell\'utente e impostazione stripPrefixes
     await rimuoviDbFinto(file)
   }
 })
+
+test('timeline: rolling cutoffs are inclusive and all time includes previous years', async () => {
+  const sqlite = 'node:sqlite'
+  const { DatabaseSync } = await import(sqlite)
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec('CREATE TABLE azioni(id INTEGER PRIMARY KEY, ts TEXT, agente TEXT, esito TEXT, strumento TEXT, bersaglio TEXT, url TEXT)')
+    const now = new Date('2026-03-30T12:00:00.000Z')
+    const add = db.prepare('INSERT INTO azioni(ts, agente, esito) VALUES (?, ?, ?)')
+    for (const days of [1, 7, 30, 400]) {
+      const cutoff = now.getTime() - days * 86400000
+      add.run(new Date(cutoff).toISOString(), 'a', 'ok')
+      add.run(new Date(cutoff - 1).toISOString(), 'b', null)
+    }
+    for (const [periodo, n] of [['24h', 1], ['7d', 3], ['30d', 5], ['all', 8]] as const) {
+      const result = main.timeline(db, { periodo }, now)
+      assert.equal(result.totaleFinestra, n)
+      assert.equal(result.righe.length, n)
+      assert.equal(result.da === null, periodo === 'all')
+      assert.equal(result.conteggi.ok, Math.ceil(n / 2))
+      const filtered = main.timeline(db, { periodo, agente: 'b', esito: 'senza-esito' }, now)
+      assert.equal(filtered.totale, Math.floor(n / 2))
+      assert.equal(filtered.righe.length, filtered.totale)
+    }
+  } finally { db.close() }
+})
+
+test('timeline: pages beyond 200, filters, validation and page clamping', async () => {
+  const file = await creaDbFinto({ extraOk: 205 })
+  try {
+    await conWorker(file, async (w) => {
+      const first: any = await w.request('registro.timeline', { periodo: 'all' })
+      const last: any = await w.request('registro.timeline', { periodo: 'all', pagina: 1 })
+      assert.equal(first.righe.length, 200)
+      assert.equal(last.righe.length, 9)
+      assert.equal(last.righe.at(-1).id, 1)
+      assert.equal(new Set([...first.righe, ...last.righe].map(r => r.id)).size, 209)
+      const few: any = await w.request('registro.timeline', { periodo: '7d', pagina: 1, soloProblemi: true })
+      assert.equal(few.pagina, 0)
+      assert.equal(few.totale, 2)
+      for (const input of [{ periodo: '90d' }, { periodo: null }, { pagina: -1 }, { pagina: 1.2 }, { pagina: '1' }]) {
+        const r: any = await w.request('registro.timeline', input as any)
+        assert.equal(r.ok, false)
+      }
+    })
+  } finally { await rimuoviDbFinto(file) }
+})

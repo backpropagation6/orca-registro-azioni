@@ -1,5 +1,18 @@
 // Contratto pannello <-> worker, dichiarato una volta: src/panel.tsx e src/worker.ts lo leggono.
-export {}
+export const periodi = ['24h', '7d', '30d', 'all'] as const
+export type Periodo = typeof periodi[number]
+export function periodoValido(v: unknown): v is Periodo {
+  return periodi.some((p) => p === v)
+}
+
+export interface FiltriTimeline {
+  agente?: string
+  esito?: string
+  soloProblemi?: boolean
+  periodo?: Periodo
+  pagina?: number
+  lingua?: LinguaUi
+}
 
 /** Una riga della timeline (ts_locale = ora del fuso di sistema, calcolata dal worker). */
 export interface Riga {
@@ -87,8 +100,9 @@ export interface RispostaTimeline {
   oggi: string
   /** Prefissi di percorso da togliere dai bersagli: la cartella home dell'utente e quelli dell'impostazione `stripPrefixes`. */
   prefissi?: PrefissiPercorso
-  /** ISO UTC dell'inizio della finestra. */
-  da: string
+  /** ISO UTC dell'inizio della finestra, null per tutto lo storico. */
+  da: string | null
+  pagina?: number
   generatoAl: string
 }
 
@@ -105,10 +119,10 @@ export interface RispostaApertura {
 
 declare module 'orca' {
   interface PluginRequests {
-    /** Timeline delle ultime 24 ore, filtri applicati prima del taglio. Sola lettura. */
+    /** Timeline del periodo scelto, filtri applicati prima del taglio. Sola lettura. */
     'registro.timeline': {
       /** `soloProblemi`: ogni esito diverso da `ok`, anche vuoto o assente. */
-      input: { agente?: string; esito?: string; soloProblemi?: boolean; lingua?: LinguaUi }
+      input: FiltriTimeline
       output: RispostaTimeline | Errore
     }
     /** Un'azione per intero (dettaglio di una riga). Sola lettura. */

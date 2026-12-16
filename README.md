@@ -6,7 +6,9 @@
 
 **Which agent tried to push? Did it succeed?** Open the action in Orca to see the tool, target, session and outcome. In the example above, Codex tried to run `git push`. The request was denied (`negato`).
 
-The read-only panel starts with **Problems** from the last 24 hours. Switch to **All** to see what happened before a failure, or search for a URL to find the actions that referenced it.
+The timeline opens on **Problems** from the last 24 hours. Choose **Last 24 hours**, **Last 7 days**, **Last 30 days** or **All time**. Orca remembers your choice. Each rolling window ends at the latest refresh.
+
+Switch to **All** to include successful actions. Use **Older** and **Newer** to browse filtered results in pages of 200. The range only applies to the timeline. URL search is independent and the panel reads the registry without changing it.
 
 ## Inside Orca
 

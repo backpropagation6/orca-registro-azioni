@@ -5,6 +5,7 @@
 // non c'è rete, non si scrive nulla. Le query sono la copia, in TypeScript, di quelle di
 // collector/ingest.py (lo schema del database): se lì cambia lo schema, va aggiornato anche qui.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { periodoValido, type FiltriTimeline } from './protocol'
 import type { Azione, Errore, PrefissiPercorso, Riga, RigaApertura, RispostaTimeline } from './protocol'
 import { type Lingua, linguaDa, linguaValida, testi } from './testi'
 
@@ -134,37 +135,41 @@ const testo = (v: unknown): string => (v === null || v === undefined ? '' : Stri
 
 export function timeline(
   db: Db,
-  filtri: { agente?: string; esito?: string; soloProblemi?: boolean },
+  filtri: FiltriTimeline,
   adesso: Date = new Date(),
   fuso?: string
 ): RispostaTimeline {
-  const da = new Date(adesso.getTime() - FINESTRA_MS).toISOString()
-  const agenti = db
-    .prepare(
-      `SELECT agente AS v, COUNT(*) AS n FROM azioni WHERE ts >= ? AND agente IS NOT NULL AND agente <> '' GROUP BY agente ORDER BY agente`
-    )
-    .all(da)
-  const esiti = db
-    .prepare(
-      `SELECT esito AS v, COUNT(*) AS n FROM azioni WHERE ts >= ? AND esito IS NOT NULL AND esito <> '' GROUP BY esito ORDER BY esito`
-    )
-    .all(da)
-  const totaleFinestra = Number(
-    db.prepare('SELECT COUNT(*) AS n FROM azioni WHERE ts >= ?').get(da)?.n ?? 0
-  )
+  const periodo = filtri.periodo ?? '24h'
+  const giorni = { '24h': 1, '7d': 7, '30d': 30 }
+  const da = periodo === 'all' ? null : new Date(adesso.getTime() - giorni[periodo] * FINESTRA_MS).toISOString()
+  const w = [da === null ? '1' : 'ts >= ?']
+  const p: unknown[] = da === null ? [] : [da]
 
-  const w = ['ts >= ?']
-  const p: unknown[] = [da]
+  // One aggregation for the global totals, filter options and per-agent outcome counts.
+  const agenti = new Set<string>()
+  const esiti = new Set<string>()
+  const conteggi: Record<string, number> = Object.create(null)
+  let totaleFinestra = 0
+  let totale = 0
+  const gruppi = db.prepare(
+    `SELECT agente, esito, COUNT(*) AS n FROM azioni WHERE ${w[0]} GROUP BY agente, esito`
+  ).all(...p)
+  for (const r of gruppi) {
+    const agente = testo(r.agente)
+    const esito = testo(r.esito)
+    const n = Number(r.n)
+    totaleFinestra += n
+    if (agente) agenti.add(agente)
+    if (esito) esiti.add(esito)
+    if (filtri.agente && agente !== filtri.agente) continue
+    const chiave = esito || SENZA_ESITO
+    conteggi[chiave] = (conteggi[chiave] ?? 0) + n
+    if (filtri.soloProblemi && chiave === 'ok') continue
+    if (!filtri.esito || filtri.esito === chiave) totale += n
+  }
   if (filtri.agente) {
     w.push('agente = ?')
     p.push(filtri.agente)
-  }
-  // Conteggi per esito con il solo filtro agente: i pulsanti del pannello li mostrano.
-  const conteggi: Record<string, number> = {}
-  for (const r of db
-    .prepare(`SELECT COALESCE(NULLIF(esito, ''), '${SENZA_ESITO}') AS v, COUNT(*) AS n FROM azioni WHERE ${w.join(' AND ')} GROUP BY 1`)
-    .all(...p)) {
-    conteggi[testo(r.v)] = Number(r.n)
   }
   // «Problemi»: ogni esito diverso da ok, anche vuoto o assente.
   if (filtri.soloProblemi) w.push(`(esito IS NULL OR esito <> 'ok')`)
@@ -177,13 +182,13 @@ export function timeline(
     p.push(filtri.esito)
   }
   const where = w.join(' AND ')
-  const totale = Number(db.prepare(`SELECT COUNT(*) AS n FROM azioni WHERE ${where}`).get(...p)?.n ?? 0)
+  const pagina = Math.min(filtri.pagina ?? 0, Math.max(0, Math.ceil(totale / LIMITE_RIGHE) - 1))
   const righe: Riga[] = db
     .prepare(
       `SELECT id, ts, agente, strumento, substr(bersaglio,1,160) AS bersaglio, url, esito
-       FROM azioni WHERE ${where} ORDER BY ts DESC, id DESC LIMIT ?`
+       FROM azioni WHERE ${where} ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?`
     )
-    .all(...p, LIMITE_RIGHE)
+    .all(...p, LIMITE_RIGHE, pagina * LIMITE_RIGHE)
     .map((r) => ({
       id: Number(r.id),
       ts: testo(r.ts),
@@ -200,9 +205,10 @@ export function timeline(
     totale,
     totaleFinestra,
     limite: LIMITE_RIGHE,
-    agenti: agenti.map((r) => testo(r.v)),
-    esiti: esiti.map((r) => testo(r.v)),
-    conteggi,
+    pagina,
+    agenti: [...agenti].sort(),
+    esiti: [...esiti].sort(),
+    conteggi: { ...conteggi },
     oggi: tsLocale(adesso.toISOString(), fuso).slice(0, 10),
     da,
     generatoAl: adesso.toISOString()
@@ -417,13 +423,23 @@ export default function activate(orca: OrcaWorkerApi): void {
     const agente = filtro(input?.agente)
     const esito = filtro(input?.esito)
     const soloProblemi = input?.soloProblemi
-    if (agente === null || esito === null || (soloProblemi !== undefined && typeof soloProblemi !== 'boolean')) {
+    const periodo = input?.periodo
+    const pagina = input?.pagina
+    if (agente === null || esito === null ||
+        (periodo !== undefined && !periodoValido(periodo)) ||
+        (pagina !== undefined && (!Number.isSafeInteger(pagina) || pagina < 0)) ||
+        (soloProblemi !== undefined && typeof soloProblemi !== 'boolean')) {
       return { ok: false as const, errore: testi(lingua).filtroNonValido }
     }
-    return conDb(orca, lingua, (db, prefissi) => ({
-      ...timeline(db, { agente, esito, soloProblemi: soloProblemi === true }),
-      prefissi
-    }))
+    return conDb(orca, lingua, (db, prefissi) => {
+      // Read counts and rows from the same snapshot if an import finishes mid-query.
+      db.exec('BEGIN')
+      try {
+        return { ...timeline(db, { agente, esito, periodo, pagina, soloProblemi: soloProblemi === true }), prefissi }
+      } finally {
+        db.exec('ROLLBACK')
+      }
+    })
   })
 
   orca.panels.handle('registro.azione', async (input) => {

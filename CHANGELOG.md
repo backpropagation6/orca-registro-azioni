@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Choose a rolling 24-hour, 7-day or 30-day timeline, or browse all recorded history. Orca remembers the range. URL search remains independent.
+- Browse older and newer matches in pages of 200. Previous years appear in dates. The worker now calculates timeline counts in one grouped query.
+
 ## 0.1.0, 11 December 2026
 
 First public version.
